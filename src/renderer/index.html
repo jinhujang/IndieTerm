@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:">
+  <title>IndieTerm</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="toolbar">
+    <div class="brand"><img src="../assets/icon.png" alt=""><span>IndieTerm</span><span id="app-version" class="ver" data-no-i18n></span><span id="admin-badge" class="admin-badge hidden" title="관리자 권한으로 실행 중">관리자</span></div>
+    <div class="quick">
+      <select id="qc-proto" title="프로토콜">
+        <option value="ssh">SSH</option>
+        <option value="telnet">Telnet</option>
+        <option value="rdp">RDP</option>
+        <option value="http">HTTP</option>
+        <option value="https">HTTPS</option>
+        <option value="ftp">FTP</option>
+        <option value="ftps">FTPS</option>
+        <option value="serial">시리얼</option>
+      </select>
+      <input id="qc-host" placeholder="빠른 접속: user@host:port 또는 https://주소" spellcheck="false" list="qc-serial-list">
+      <datalist id="qc-serial-list"></datalist>
+      <select id="qc-cred" title="계정 세트: 고르면 이 ID·비밀번호로 접속합니다"></select>
+      <button id="qc-go" class="primary">접속</button>
+    </div>
+    <div class="tb-group">
+      <button id="btn-new-server" title="새 세션 추가">＋ 세션</button>
+      <button id="btn-creds" title="ID·비밀번호 세트 관리">🔑 계정 세트</button>
+    </div>
+    <div class="tb-group">
+      <label class="tb-label">보기</label>
+      <select id="layout-select" title="화면 분할">
+        <option value="single">탭 (1개)</option>
+        <option value="v2">좌우 2분할</option>
+        <option value="h2">상하 2분할</option>
+        <option value="grid4">4분할</option>
+        <option value="all">전체 타일</option>
+      </select>
+      <button id="btn-multi" class="toggle" title="여러 터미널에 동시에 키보드 입력">⌨ 동시 입력</button>
+    </div>
+    <div class="spacer"></div>
+    <button id="btn-settings" title="설정">⚙</button>
+  </header>
+
+  <main id="main">
+    <aside id="sidebar">
+      <div class="side-tabs">
+        <button data-side="sessions" class="active">세션</button>
+        <button data-side="files" title="SSH(SFTP)·FTP 원격 파일">파일</button>
+        <button data-side="tools" title="포트 스캔, Ping 모니터, 패킷 캡처, DHCP, CMD, PowerShell">툴<span id="tools-dot" class="tools-dot hidden" title="DHCP 서버 켜짐"></span></button>
+      </div>
+
+      <section id="side-sessions" class="side-panel active">
+        <div class="side-tools">
+          <input id="session-filter" placeholder="서버 검색" spellcheck="false">
+          <button id="btn-add-group" title="그룹 추가">＋그룹</button>
+          <button id="btn-add-server" title="세션 추가">＋세션</button>
+        </div>
+        <div id="session-tree" tabindex="0" data-no-i18n></div>
+        <div class="side-foot">
+          <button id="btn-import">가져오기</button>
+          <button id="btn-export">내보내기</button>
+        </div>
+      </section>
+
+      <section id="side-toolbox" class="side-panel">
+        <div class="tool-sec">네트워크</div>
+        <button class="tool-item" id="btn-portscan"><span class="ti">🔍</span><span class="tt"><b>포트 스캔</b><small>열린 포트와 서비스 확인</small></span></button>
+        <button class="tool-item" id="btn-netscan"><span class="ti">🌐</span><span class="tt"><b>네트워크 스캔</b><small>대역 안의 살아 있는 장비 찾기</small></span></button>
+        <button class="tool-item" id="btn-pingmon"><span class="ti">📶</span><span class="tt"><b>Ping 모니터</b><small>여러 IP의 응답 상태를 한 번에 지켜보기</small></span></button>
+        <button class="tool-item" id="btn-capture"><span class="ti">🦈</span><span class="tt"><b>패킷 캡처</b><small id="capture-state">네트워크 패킷 잡아서 보기 (Npcap)</small></span></button>
+        <button class="tool-item" id="btn-dhcp"><span class="ti">📡</span><span class="tt"><b>DHCP 서버</b><small id="dhcp-state">꺼짐 · 장비 초기 설정용</small></span></button>
+        <div class="tool-sec">로컬 셸 <span id="admin-note" class="muted hidden">(관리자 권한으로 실행 중)</span></div>
+        <div id="shell-list"></div>
+        <div id="admin-sec" class="hidden">
+          <div class="tool-sec">관리자 권한으로 열기</div>
+          <div id="admin-shell-list"></div>
+          <div class="tool-hint">Windows는 탭 하나만 관리자 권한으로 바꿀 수 없어서, IndieTerm 전체를 관리자 권한으로 다시 실행한 뒤 셸을 엽니다.</div>
+        </div>
+      </section>
+
+      <section id="side-files" class="side-panel">
+        <div id="sftp-empty" class="empty-note">SSH나 FTP로 접속한 탭을 선택하면<br>원격 폴더가 여기에 보입니다.</div>
+        <div id="sftp-view" class="hidden">
+          <div class="sftp-title" id="sftp-title" data-no-i18n></div>
+          <div class="sftp-bar">
+            <button id="sftp-up" title="상위 폴더">⬆</button>
+            <button id="sftp-home" title="홈 폴더">⌂</button>
+            <button id="sftp-refresh" title="새로고침">⟳</button>
+            <button id="sftp-mkdir" title="새 폴더">📁＋</button>
+            <button id="sftp-upload" title="파일 업로드">⤒</button>
+            <button id="sftp-download" title="선택 항목 다운로드">⤓</button>
+          </div>
+          <input id="sftp-path" spellcheck="false" title="경로를 입력하고 Enter">
+          <div id="sftp-list" tabindex="0" data-no-i18n></div>
+          <div class="sftp-hint">파일을 여기로 끌어다 놓으면 업로드, 바탕화면으로 끌어내면 다운로드됩니다.</div>
+        </div>
+      </section>
+    </aside>
+    <div id="splitter"></div>
+
+    <section id="workspace">
+      <div id="tabbar">
+        <div id="tabs"></div>
+        <button id="tab-add" title="새 접속">＋</button>
+      </div>
+      <div id="term-area">
+        <div id="welcome">
+          <h1>IndieTerm</h1>
+          <p>왼쪽 목록에서 서버를 더블클릭하거나 위쪽 빠른 접속 칸에 <b>user@host</b>를 입력하세요.</p>
+          <ul>
+            <li><b>붙여넣기</b>: 마우스 오른쪽 클릭, Ctrl+V, Shift+Insert</li>
+            <li><b>복사</b>: 드래그로 선택하면 자동 복사, Ctrl+Shift+C</li>
+            <li><b>동시 입력</b>: 위쪽 ⌨ 버튼을 켜면 체크된 모든 터미널에 같은 입력이 들어갑니다</li>
+            <li><b>파일 전송</b>: SSH 접속 후 왼쪽 "파일" 탭에서 드래그앤드롭</li>
+            <li><b>툴</b>: 왼쪽 "툴" 탭에 포트 스캔, 네트워크 스캔, Ping 모니터, 패킷 캡처, DHCP, CMD, PowerShell이 있습니다</li>
+            <li><b>시리얼 콘솔</b>: 빠른 접속에 <b>COM3</b> 또는 <b>COM3:115200</b>을 입력하거나 세션으로 저장하세요</li>
+          </ul>
+        </div>
+      </div>
+      <div id="multibar" class="hidden">
+        <span class="mb-label">⌨ 동시 입력 켜짐 · <b id="mb-count">0</b>개 터미널에 전송</span>
+        <button id="mb-all">모두 선택</button>
+        <button id="mb-none">모두 해제</button>
+        <input id="mb-cmd" placeholder="명령을 입력하고 Enter: 선택된 모든 터미널에 한 줄로 전송" spellcheck="false">
+      </div>
+    </section>
+  </main>
+
+  <footer id="statusbar">
+    <span id="status-text">준비</span>
+    <div id="transfers"></div>
+  </footer>
+
+  <div id="modal-root"></div>
+  <div id="ctx-menu" class="hidden"></div>
+  <div id="toasts"></div>
+
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="../../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+  <script src="../i18n-en.js"></script>
+  <script src="../i18n.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/dialogs.js"></script>
+  <script src="js/sessions.js"></script>
+  <script src="js/terminals.js"></script>
+  <script src="js/sftp.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/monitors.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

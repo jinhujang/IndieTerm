@@ -1,0 +1,546 @@
+'use strict';
+const i18n = require('../i18n');
+const { tx, tf } = i18n;
+const { app, BrowserWindow, ipcMain, dialog, clipboard, shell, nativeImage, Menu } = require('electron');
+const { execFile } = require('child_process');
+const path = require('path');
+const os = require('os');
+const fs = require('fs');
+const crypto = require('crypto');
+const { Store } = require('./store');
+const { ConnectionManager, listSerialPorts } = require('./connections');
+const { PingMonitor, expandTargets } = require('./ping');
+const { CaptureManager } = require('./capture');
+const scan = require('./scan');
+const localshell = require('./localshell');
+const csv = require('./csv');
+const dhcp = require('./dhcp');
+const { Updater } = require('./updater');
+const dhcpServer = new dhcp.DhcpServer();
+const pinger = new PingMonitor();
+const captures = new CaptureManager();
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+let win = null;
+let store = null;
+let conns = null;
+let updater = null;
+const UPDATE_REPO = (require('../../package.json').indieterm || {}).updateRepo || 'jinhujang/IndieTerm';
+const scans = new Map();
+const transfers = new Map();
+const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+function createWindow() {
+  const s = store.data.settings;
+  const b = s.windowBounds || { width: 1440, height: 900 };
+  win = new BrowserWindow({
+    ...b,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    backgroundColor: '#1b1d23',
+    title: `IndieTerm ${app.getVersion()}`,
+    icon: ICON,
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      webviewTag: true,
+      additionalArguments: [`--indieterm-lang=${i18n.getLang()}`],
+    },
+  });
+  if (s.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  // 웹 탭(webview)은 항상 안전한 설정으로만 붙인다.
+  win.webContents.on('will-attach-webview', (e, prefs, params) => {
+    delete prefs.preload;
+    prefs.nodeIntegration = false;
+    prefs.contextIsolation = true;
+    prefs.sandbox = true;
+    prefs.webSecurity = true;
+    if (params.src && !/^(https?:|about:blank)/i.test(params.src)) e.preventDefault();
+  });
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools();
+  });
+  win.on('close', () => {
+    try {
+      store.data.settings.maximized = win.isMaximized();
+      if (!win.isMaximized() && !win.isMinimized()) store.data.settings.windowBounds = win.getBounds();
+      store.save();
+    } catch { /* ignore */ }
+  });
+  win.on('closed', () => { win = null; });
+  localshell.isAdmin().then((admin) => { if (admin && win) win.setTitle(tx('IndieTerm (관리자)')); });
+}
+
+// ---------------- IPC ----------------
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      return { ok: true, value: await fn(event, ...args) };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  });
+}
+
+function registerIpc() {
+  // 저장소
+  handle('store:get', () => store.snapshot());
+  handle('store:saveGroup', (e, g) => { store.saveGroup(g); return store.snapshot(); });
+  handle('store:deleteGroup', (e, id) => { store.deleteGroup(id); return store.snapshot(); });
+  handle('store:groupDeleteCount', (e, id) => store.groupDeleteCount(id));
+  handle('store:deleteServers', (e, ids) => { store.deleteServers(Array.isArray(ids) ? ids : []); return store.snapshot(); });
+  handle('store:moveServers', (e, ids, groupId) => { store.moveServers(Array.isArray(ids) ? ids : [], groupId); return store.snapshot(); });
+  handle('store:reorderGroups', (e, ids) => { store.reorderGroups(ids); return store.snapshot(); });
+  handle('store:moveGroup', (e, id, parentId, beforeId) => { store.moveGroup(id, parentId, beforeId); return store.snapshot(); });
+  handle('store:setCredentialFor', (e, ids, credId) => { const n = store.setCredentialFor(ids, credId); return { count: n, snapshot: store.snapshot() }; });
+  handle('store:saveServer', (e, s) => { const saved = store.saveServer(s); return { saved, snapshot: store.snapshot() }; });
+  handle('store:addQuickHistory', (e, q) => {
+    if (!store.data.settings.saveQuickHistory) return { snapshot: null };
+    const r = store.addQuickHistory(q);
+    return { server: r && r.server, created: !!(r && r.created), snapshot: store.snapshot() };
+  });
+  // DHCP 서버 (기본 꺼짐)
+  handle('dhcp:adapters', async () => {
+    const gw = await dhcp.gatewayAdapters();
+    return dhcp.adapters().map((a) => ({ ...a, hasGateway: gw.has(a.address), apipa: /^169\.254\./.test(a.address), suggest: dhcp.suggest(a.address, a.netmask) }));
+  });
+  handle('dhcp:status', () => dhcpServer.status());
+  handle('dhcp:start', (e, cfg) => dhcpServer.start(cfg));
+  handle('dhcp:stop', () => dhcpServer.stop());
+  handle('dhcp:clear', () => { dhcpServer.clearLeases(); return dhcpServer.status(); });
+  handle('dhcp:openNetSettings', () => {
+    if (process.platform === 'win32') execFile('control', ['ncpa.cpl'], { windowsHide: false }, () => {});
+    return true;
+  });
+  handle('log:defaultDir', () => defaultLogDir());
+  handle('log:pickDir', async (e, cur) => {
+    const r = await dialog.showOpenDialog(win, { title: tx('작업 기록 저장 폴더'), properties: ['openDirectory', 'createDirectory'], defaultPath: cur || defaultLogDir() });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  handle('log:openDir', async () => {
+    const dir = store.data.settings.sessionLogDir || defaultLogDir();
+    fs.mkdirSync(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
+  handle('log:openFile', async (e, file) => {
+    // 작업 기록 폴더 안의 txt만 연다.
+    const dir = path.resolve(store.data.settings.sessionLogDir || defaultLogDir());
+    const f = path.resolve(String(file || ''));
+    if (!f.toLowerCase().endsWith('.txt') || !f.startsWith(dir + path.sep)) return tx('열 수 없는 파일입니다.');
+    return shell.openPath(f);
+  });
+  handle('store:moveServer', (e, id, groupId, beforeId) => { store.moveServer(id, groupId, beforeId); return store.snapshot(); });
+  handle('store:deleteServer', (e, id) => { store.deleteServer(id); return store.snapshot(); });
+  handle('store:saveCredential', (e, c) => { const saved = store.saveCredential(c); return { saved, snapshot: store.snapshot() }; });
+  handle('store:deleteCredential', (e, id) => { store.deleteCredential(id); return store.snapshot(); });
+  handle('store:saveSettings', (e, partial) => store.saveSettings(partial));
+  handle('store:export', async (e, opts) => {
+    const format = opts && opts.format === 'json' ? 'json' : 'csv';
+    const r = await dialog.showSaveDialog(win, {
+      title: tx('세션 내보내기'),
+      defaultPath: `indieterm-sessions.${format}`,
+      filters: format === 'csv' ? [{ name: tx('CSV (엑셀)'), extensions: ['csv'] }] : [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    if (format === 'csv') fs.writeFileSync(r.filePath, csv.exportCsv(store, !!(opts && opts.includePasswords)), 'utf8');
+    else fs.writeFileSync(r.filePath, JSON.stringify(store.exportSessions(), null, 2), 'utf8');
+    return r.filePath;
+  });
+  handle('store:import', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: tx('세션 가져오기'), properties: ['openFile'],
+      filters: [{ name: tx('CSV 또는 JSON'), extensions: ['csv', 'json'] }, { name: tx('모든 파일'), extensions: ['*'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const file = r.filePaths[0];
+    const buf = fs.readFileSync(file);
+    if (/\.json$/i.test(file)) {
+      const r = store.importSessions(JSON.parse(buf.toString('utf8').replace(/^\ufeff/, '')));
+      return { count: r.count, skipped: r.skipped, credCount: 0, snapshot: store.snapshot() };
+    }
+    const res = csv.importCsv(store, buf);
+    return { ...res, snapshot: store.snapshot() };
+  });
+
+  // 연결
+  handle('conn:open', (e, params) => conns.open(params));
+  ipcMain.on('conn:write', (e, id, data) => conns.write(id, data));
+  ipcMain.on('conn:resize', (e, id, cols, rows) => conns.resize(id, cols, rows));
+  ipcMain.on('conn:close', (e, id) => conns.close(id));
+  handle('conn:break', (e, id) => conns.sendBreak(id));
+  handle('serial:list', () => listSerialPorts());
+
+  // Ping 모니터
+  handle('ping:expand', (e, text) => expandTargets(String(text || '')));
+  handle('ping:start', (e, monId, hosts, opts) => pinger.start(monId, hosts, opts || {}));
+  handle('ping:stop', (e, monId) => { pinger.stop(monId); return true; });
+
+  // 패킷 캡처
+  handle('capture:status', () => captures.reload());
+  handle('capture:devices', () => captures.devices());
+  handle('capture:start', (e, capId, opts) => captures.start(capId, opts || {}));
+  handle('capture:stop', (e, capId) => captures.stop(capId));
+  handle('capture:clear', (e, capId) => captures.clear(capId));
+  handle('capture:follow', (e, capId, no) => captures.follow(capId, no));
+  handle('capture:detail', (e, capId, no) => captures.detail(capId, no));
+  handle('capture:dispose', (e, capId) => captures.dispose(capId));
+  handle('capture:save', async (e, capId, nos) => {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+    const r = await dialog.showSaveDialog(win, { title: tx('캡처 저장'), defaultPath: `capture-${stamp}.pcap`, filters: [{ name: tx('pcap (Wireshark에서 열림)'), extensions: ['pcap'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const count = captures.save(capId, r.filePath, nos);
+    return { file: r.filePath, count };
+  });
+  handle('capture:open', async (e, capId) => {
+    const r = await dialog.showOpenDialog(win, { title: tx('캡처 파일 열기'), properties: ['openFile'], filters: [{ name: 'pcap / pcapng', extensions: ['pcap', 'pcapng', 'cap'] }, { name: tx('모든 파일'), extensions: ['*'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const res = captures.load(capId, r.filePaths[0]);
+    return { file: r.filePaths[0], ...res };
+  });
+  handle('npcap:install', () => installNpcap());
+  ipcMain.on('hostkey:answer', (e, reqId, accept) => conns.answerHostKey(reqId, accept));
+
+  // SFTP
+  const files = (id) => conns.getFiles(id);
+  handle('sftp:home', async (e, id) => (await files(id)).realpath('.'));
+  handle('sftp:realpath', async (e, id, dir) => (await files(id)).realpath(dir));
+  handle('sftp:list', async (e, id, dir) => (await files(id)).list(dir));
+  handle('sftp:mkdir', async (e, id, dir) => (await files(id)).mkdir(dir));
+  handle('sftp:rename', async (e, id, from, to) => (await files(id)).rename(from, to));
+  handle('sftp:delete', async (e, id, paths) => {
+    const f = await files(id);
+    for (const pth of paths) await f.remove(pth);
+    return true;
+  });
+  handle('sftp:upload', async (e, id, localPaths, remoteDir) => runTransfer(id, 'up', localPaths, remoteDir));
+  handle('sftp:uploadPick', async (e, id, remoteDir, folders) => {
+    const r = await dialog.showOpenDialog(win, {
+      title: folders ? tx('업로드할 폴더 선택') : tx('업로드할 파일 선택'),
+      properties: folders ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'],
+    });
+    if (r.canceled || !r.filePaths.length) return null;
+    return runTransfer(id, 'up', r.filePaths, remoteDir);
+  });
+  handle('sftp:download', async (e, id, remotePaths, localDir) => {
+    let dir = localDir;
+    if (!dir) {
+      const r = await dialog.showOpenDialog(win, { title: tx('저장할 폴더 선택'), properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('downloads') });
+      if (r.canceled || !r.filePaths[0]) return null;
+      dir = r.filePaths[0];
+    }
+    const res = await runTransfer(id, 'down', remotePaths, dir);
+    return { ...res, dir };
+  });
+  handle('sftp:downloadToDownloads', async (e, id, remotePaths) => {
+    const dir = app.getPath('downloads');
+    const res = await runTransfer(id, 'down', remotePaths, dir);
+    return { ...res, dir };
+  });
+  // 파일 목록에서 바탕화면/탐색기로 끌어내기: 임시 폴더에 받은 뒤 OS 드래그를 시작한다.
+  ipcMain.on('sftp:dragOut', async (e, id, remotePaths) => {
+    try {
+      const dir = path.join(os.tmpdir(), 'indieterm-drag', crypto.randomBytes(4).toString('hex'));
+      fs.mkdirSync(dir, { recursive: true });
+      const res = await runTransfer(id, 'down', remotePaths, dir);
+      const files = res.localPaths;
+      const icon = nativeImage.createFromPath(ICON).resize({ width: 32, height: 32 });
+      if (files.length === 1) e.sender.startDrag({ file: files[0], icon });
+      else e.sender.startDrag({ file: files[0], files, icon });
+    } catch (err) {
+      send('toast', { kind: 'error', text: tx('끌어내기 실패: ') + err.message });
+    }
+  });
+  handle('xfer:cancel', (e, xferId) => {
+    const t = transfers.get(xferId);
+    if (t) t.cancelled = true;
+    return true;
+  });
+  handle('shell:openPath', (e, p) => shell.openPath(p));
+
+  // 스캔
+  handle('scan:ports', async (e, scanId, params) => {
+    const token = { cancelled: false };
+    scans.set(scanId, token);
+    try {
+      return await scan.portScan(params, (ev) => send('scan:progress', { scanId, ...ev }), token);
+    } finally { scans.delete(scanId); }
+  });
+  handle('scan:network', async (e, scanId, params) => {
+    const token = { cancelled: false };
+    scans.set(scanId, token);
+    try {
+      return await scan.networkScan(params, (ev) => send('scan:progress', { scanId, ...ev }), token);
+    } finally { scans.delete(scanId); }
+  });
+  handle('scan:cancel', (e, scanId) => { const t = scans.get(scanId); if (t) t.cancelled = true; return true; });
+  handle('net:interfaces', () => scan.localNetworks());
+
+  // 로컬 셸 / 관리자 권한
+  handle('shell:list', () => localshell.listShells().map(({ id, label }) => ({ id, label })));
+  handle('app:relaunchAdmin', (e, openShell) => relaunchAsAdmin(openShell));
+  handle('shell:openExternal', (e, url) => {
+    if (!/^(https?|ftp):\/\//i.test(String(url))) throw new Error(tx('지원하지 않는 주소입니다.'));
+    return shell.openExternal(String(url));
+  });
+
+  // 웹 탭
+  handle('web:register', (e, wcId, info) => { webTabs.set(Number(wcId), { ...info, authTries: 0 }); return true; });
+  ipcMain.on('web:unregister', (e, wcId) => webTabs.delete(Number(wcId)));
+  ipcMain.on('web:authAnswer', (e, reqId, answer) => {
+    const r = pendingWebAuth.get(reqId);
+    if (r) { pendingWebAuth.delete(reqId); r(answer); }
+  });
+
+  // 기타
+  handle('clip:read', () => clipboard.readText());
+  handle('clip:write', (e, text) => { clipboard.writeText(String(text)); return true; });
+  handle('dialog:openFile', async (e, opts) => {
+    const r = await dialog.showOpenDialog(win, { title: (opts && opts.title) || tx('파일 선택'), properties: ['openFile'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  handle('dialog:saveText', async (e, defaultName, content) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: defaultName });
+    if (r.canceled || !r.filePath) return null;
+    // 엑셀에서 한글이 깨지지 않도록 BOM을 붙인다.
+    fs.writeFileSync(r.filePath, '\ufeff' + content, 'utf8');
+    return r.filePath;
+  });
+  handle('app:language', () => ({ setting: store.data.settings.language || 'auto', current: i18n.getLang(), next: resolveLanguage(store.data.settings.language) }));
+  handle('app:restart', () => { setTimeout(restartApp, 100); return true; });
+  // 설정에서 언어를 바꾸면 다시 시작하지 않고 바로 바꾼다. 저장하고 실제로 쓸 언어를 돌려준다.
+  handle('app:setLanguage', (e, setting) => {
+    const v = ['auto', 'ko', 'en'].includes(setting) ? setting : 'auto';
+    const settings = store.saveSettings({ language: v });
+    const lang = resolveLanguage(v);
+    i18n.setLang(lang);
+    return { setting: v, lang, settings };
+  });
+  // 원격 데스크톱을 탭 안에 표시할 때 탭 위치·크기 알려 주기, 창으로 떼기/다시 붙이기
+  handle('dialog:saveBinary', async (e, defaultName, data, filters) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters: Array.isArray(filters) ? filters : undefined });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, Buffer.from(data));
+    return r.filePath;
+  });
+  handle('update:check', () => updater.check(true));
+  handle('app:info', async () => ({
+    version: app.getVersion(), platform: process.platform, userData: app.getPath('userData'),
+    isAdmin: await localshell.isAdmin(), startupOpen: startupOpen(), updateRepo: UPDATE_REPO,
+  }));
+}
+
+// ---------------- 화면 언어 (한국어 / English) ----------------
+// 설정이 '자동'이면 설치할 때 고른 언어(레지스트리), 없으면 Windows 표시 언어를 따른다.
+function installerLanguage() {
+  if (process.platform !== 'win32') return '';
+  try {
+    const out = require('child_process').execFileSync('reg.exe', ['query', 'HKCU\\Software\\IndieTerm', '/v', 'Language'], { windowsHide: true, encoding: 'utf8', timeout: 3000 });
+    const m = out.match(/Language\s+REG_SZ\s+(\w+)/i);
+    return m ? m[1].toLowerCase() : '';
+  } catch { return ''; }
+}
+
+function resolveLanguage(setting) {
+  if (setting === 'ko' || setting === 'en') return setting;
+  const fromEnv = String(process.env.INDIETERM_LANG || '').toLowerCase();
+  if (fromEnv === 'ko' || fromEnv === 'en') return fromEnv;
+  const inst = installerLanguage();
+  if (inst === 'ko' || inst === 'en') return inst;
+  const locs = [app.getLocale(), ...(app.getPreferredSystemLanguages ? app.getPreferredSystemLanguages() : [])];
+  return String(locs[0] || '').toLowerCase().startsWith('ko') ? 'ko' : 'en';
+}
+
+function restartApp() {
+  app.releaseSingleInstanceLock();
+  app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--indieterm-open=')) });
+  if (conns) conns.closeAll();
+  app.quit();
+}
+
+// ---------------- Npcap 설치 도우미 ----------------
+// npcap.com에서 받아 서명을 확인한 뒤 Npcap 자체 설치 창을 띄운다. 라이선스 동의는 사용자가 그 창에서 한다.
+function installNpcap() {
+  if (process.platform !== 'win32') throw new Error(tx('Npcap 설치는 Windows에서만 합니다.'));
+  const script = app.isPackaged
+    ? path.join(process.resourcesPath, 'npcap-install.ps1')
+    : path.join(app.getAppPath(), 'resources', 'npcap-install.ps1');
+  if (!fs.existsSync(script)) throw new Error(tx('Npcap 설치 도우미 파일이 없습니다.'));
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Lang', i18n.getLang()], { windowsHide: false }, (err) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+      resolve({ code, status: captures.reload() });
+    });
+  });
+}
+
+// ---------------- 관리자 권한으로 다시 실행 ----------------
+function startupOpen() {
+  const a = process.argv.find((x) => x.startsWith('--indieterm-open='));
+  return a ? a.split('=')[1] : '';
+}
+
+function psQuote(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }
+
+// Windows는 실행 중인 프로그램 안의 탭 하나만 관리자 권한으로 올릴 수 없어서,
+// 프로그램 전체를 관리자 권한으로 다시 실행한다(UAC 확인 창이 뜬다).
+function relaunchAsAdmin(openShell) {
+  if (process.platform !== 'win32') throw new Error(tx('관리자 권한 다시 실행은 Windows에서만 됩니다.'));
+  const args = [];
+  if (!app.isPackaged) args.push(app.getAppPath());
+  if (openShell) args.push(`--indieterm-open=${String(openShell).replace(/[^a-z0-9]/gi, '')}`);
+  const cmd = `Start-Process -FilePath ${psQuote(process.execPath)}` + (args.length ? ` -ArgumentList ${args.map(psQuote).join(',')}` : '') + ' -Verb RunAs';
+  app.releaseSingleInstanceLock();
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true }, (err) => {
+      if (err) {
+        app.requestSingleInstanceLock();
+        reject(new Error(tx('관리자 권한 실행이 취소되었습니다.')));
+        return;
+      }
+      resolve(true);
+      setTimeout(() => { if (conns) conns.closeAll(); app.quit(); }, 300);
+    });
+  });
+}
+
+// ---------------- 웹 탭: 인증서 확인, 로그인 ----------------
+const webTabs = new Map(); // webContentsId -> { tabId, host, ignoreCert, credentialId }
+const allowedCerts = new Set();
+const pendingWebAuth = new Map();
+let webAuthSeq = 0;
+
+function setupWebHandlers() {
+  app.on('web-contents-created', (e, contents) => {
+    if (contents.getType() !== 'webview') return;
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) send('web:newWindow', { wcId: contents.id, url });
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (ev, url) => { if (!/^(https?:|about:)/i.test(url)) ev.preventDefault(); });
+    contents.on('destroyed', () => webTabs.delete(contents.id));
+  });
+
+  app.on('certificate-error', async (event, contents, url, error, cert, callback) => {
+    const info = webTabs.get(contents.id);
+    if (!info) { callback(false); return; }
+    event.preventDefault();
+    let host = '';
+    try { host = new URL(url).host; } catch { /* ignore */ }
+    const key = `${host}|${cert.fingerprint}`;
+    if (info.ignoreCert || allowedCerts.has(key)) { callback(true); return; }
+    const r = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons: [tx('계속 연결'), tx('취소')],
+      defaultId: 1,
+      cancelId: 1,
+      title: tx('인증서 경고'),
+      message: tf`${host}의 인증서를 신뢰할 수 없습니다.`,
+      detail: tf`오류: ${error}\n발급 대상: ${cert.subjectName}\n발급자: ${cert.issuerName}\n지문: ${cert.fingerprint}\n\n장비 관리 페이지처럼 직접 만든 인증서라면 계속 연결해도 됩니다. 이 프로그램을 닫을 때까지 기억합니다.`,
+    });
+    if (r.response === 0) { allowedCerts.add(key); callback(true); } else callback(false);
+  });
+
+  app.on('login', (event, contents, details, authInfo, callback) => {
+    const info = contents ? webTabs.get(contents.id) : null;
+    if (!info) return;
+    event.preventDefault();
+    info.authTries++;
+    if (info.credentialId && info.authTries === 1) {
+      const c = store.resolveCredential(info.credentialId);
+      if (c && c.username) { callback(c.username, c.password || ''); return; }
+    }
+    const reqId = ++webAuthSeq;
+    pendingWebAuth.set(reqId, (answer) => {
+      if (!answer) { callback(); return; }
+      let user = answer.username || '';
+      let pass = answer.password || '';
+      if (answer.credentialId) {
+        const c = store.resolveCredential(answer.credentialId);
+        if (c) { user = c.username; pass = c.password || ''; }
+      }
+      callback(user, pass);
+    });
+    send('web:auth', { reqId, tabId: info.tabId, host: authInfo.host, port: authInfo.port, realm: authInfo.realm, retry: info.authTries > 1 });
+  });
+}
+
+let xferSeq = 0;
+async function runTransfer(connId, direction, sources, target) {
+  const xferId = `x${++xferSeq}`;
+  const token = { cancelled: false };
+  transfers.set(xferId, token);
+  const label = sources.length === 1 ? path.basename(sources[0]) : tf`${sources.length}개 항목`;
+  send('xfer:progress', { xferId, direction, label, done: 0, total: 0, state: 'running' });
+  try {
+    const f = await conns.getFiles(connId);
+    const onProgress = (p) => send('xfer:progress', { xferId, label, ...p, state: 'running' });
+    const res = direction === 'up'
+      ? await f.upload(sources, target, onProgress, token)
+      : await f.download(sources, target, onProgress, token);
+    send('xfer:progress', { xferId, direction, label, done: res.bytes, total: res.bytes, state: 'done', target });
+    return res;
+  } catch (err) {
+    send('xfer:progress', { xferId, direction, label, state: token.cancelled ? 'cancelled' : 'error', error: err.message });
+    throw err;
+  } finally {
+    transfers.delete(xferId);
+  }
+}
+
+function defaultLogDir() {
+  return path.join(app.getPath('documents'), 'IndieTerm', 'logs');
+}
+
+app.on('second-instance', () => {
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  store = new Store();
+  i18n.setLang(resolveLanguage(store.data.settings.language));
+  conns = new ConnectionManager(store, send);
+  conns.defaultLogDir = defaultLogDir;
+  dhcpServer.on('event', (ev) => send('dhcp:event', ev));
+  pinger.on('result', (ev) => send('ping:result', ev));
+  captures.on('packets', (ev) => send('capture:packets', ev));
+  captures.on('state', (ev) => send('capture:state', ev));
+  updater = new Updater({ repo: UPDATE_REPO, store, send, getWindow: () => win });
+  registerIpc();
+  setupWebHandlers();
+  createWindow();
+  // 설치된 프로그램이면 시작하고 조금 뒤, 그다음 6시간마다 새 버전을 확인한다.
+  const autoCheck = () => { if (store.data.settings.autoUpdate !== false && (app.isPackaged || process.env.INDIETERM_UPDATE_API)) updater.check(false); };
+  setTimeout(autoCheck, 8000);
+  setInterval(autoCheck, 6 * 3600 * 1000);
+});
+
+app.on('will-quit', () => { if (updater) updater.onQuit(); });
+
+app.on('window-all-closed', () => {
+  if (conns) conns.closeAll();
+  dhcpServer.stop();
+  pinger.stopAll();
+  captures.stopAll();
+  app.quit();
+});
