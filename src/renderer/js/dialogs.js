@@ -538,6 +538,23 @@ const Dialogs = {
     });
   },
 
+  // 도움말: 화면 언어에 맞는 README(한글 README.md / 영문 README.en.md)를 보여 준다.
+  async help() {
+    const box = el('div.md-help', { text: tx('불러오는 중…') });
+    const repo = (App.info && App.info.updateRepo) || 'jinhujang/IndieTerm';
+    Modal.open({
+      title: tf`도움말 · IndieTerm ${(App.info && App.info.version) || ''}`.trim(),
+      body: box, width: 'min(920px, 92vw)',
+      footLeft: el('a', { text: tf`GitHub: ${repo}`, href: `https://github.com/${repo}`, target: '_blank', rel: 'noopener' }),
+      buttons: [{ label: tx('닫기'), primary: true }],
+    });
+    try {
+      const r = await window.api.help.readme(I18N.getLang());
+      if (!r.text) { box.textContent = tx('도움말 파일을 찾지 못했습니다.'); return; }
+      box.innerHTML = renderMarkdown(r.text);
+    } catch (e) { box.textContent = e.message; }
+  },
+
   settings() {
     const s = { ...App.settings() };
     const fontSize = el('input', { type: 'number', min: 8, max: 32, value: s.fontSize });

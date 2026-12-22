@@ -33,6 +33,7 @@ const UPDATE_REPO = (require('../../package.json').indieterm || {}).updateRepo |
 const scans = new Map();
 const transfers = new Map();
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
+const TITLEBAR_H = 40; // 메뉴 줄 높이 (styles.css의 --titlebar-h와 같게)
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -47,6 +48,10 @@ function createWindow() {
     minHeight: 600,
     show: false,
     backgroundColor: '#1b1d23',
+    // 1.4.6: Windows 기본 타이틀 바를 없애고, 최소화·최대화·닫기 버튼은 메뉴 줄 오른쪽에 겹쳐 그린다.
+    // 메뉴 줄의 빈 곳을 끌면 창이 옮겨지고, 두 번 누르면 최대화된다(styles.css의 -webkit-app-region).
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#22252c', symbolColor: '#d7dae0', height: TITLEBAR_H },
     title: `IndieTerm ${app.getVersion()}`,
     icon: ICON,
     webPreferences: {
@@ -343,6 +348,15 @@ function registerIpc() {
     return r.filePath;
   });
   handle('update:check', () => updater.check(true));
+  // 도움말: 화면 언어에 맞는 README (영문은 README.en.md)
+  handle('app:readme', (e, lang) => {
+    const root = path.join(__dirname, '..', '..');
+    const names = lang === 'en' ? ['README.en.md', 'README.md'] : ['README.md', 'README.en.md'];
+    for (const n of names) {
+      try { return { name: n, text: fs.readFileSync(path.join(root, n), 'utf8') }; } catch { /* 다음 파일 */ }
+    }
+    return { name: '', text: '' };
+  });
   handle('app:info', async () => ({
     version: app.getVersion(), platform: process.platform, userData: app.getPath('userData'),
     isAdmin: await localshell.isAdmin(), startupOpen: startupOpen(), updateRepo: UPDATE_REPO,

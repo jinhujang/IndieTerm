@@ -869,7 +869,13 @@
  "전체 화면으로 열었습니다. 마우스를 화면 맨 위 가운데로 올리면 연결 막대(최소화·창 모드·닫기)가 나옵니다. Ctrl+Alt+Break로 창 모드와 전체 화면을 오갑니다.": "Opened in full screen. Move the mouse to the top center of the screen to show the connection bar (minimize, window mode, close). Ctrl+Alt+Break switches between window mode and full screen.",
  "전체 화면 (타이틀 바 없음)": "Full screen (no title bar)",
  "창 (타이틀 바 있음)": "Window (with title bar)",
- "창으로 열 때만 씁니다": "Used only in window mode"
+ "창으로 열 때만 씁니다": "Used only in window mode",
+ "도움말 · IndieTerm {0}": "Help · IndieTerm {0}",
+ "GitHub: {0}": "GitHub: {0}",
+ "도움말 파일을 찾지 못했습니다.": "Couldn't find the help file.",
+ "도움말 (F1)": "Help (F1)",
+ "? 도움말": "? Help",
+ "도움말": "Help"
 };
   if (typeof module === 'object' && module.exports) module.exports = EN; else root.I18N_EN = EN;
 })(this);

@@ -97,6 +97,7 @@ async function boot() {
   $('#btn-capture').addEventListener('click', () => Tools.packetCapture());
   Tools.dhcpInit();
   $('#btn-settings').addEventListener('click', () => Dialogs.settings());
+  $('#btn-help').addEventListener('click', () => Dialogs.help());
   let shells = [];
   try { shells = await window.api.shells.list(); } catch { shells = []; }
   const isWin = App.info.platform === 'win32';
@@ -131,6 +132,7 @@ async function boot() {
 
   // 전역 단축키
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'F1') { e.preventDefault(); Dialogs.help(); }
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 't') { e.preventDefault(); qcHost.focus(); qcHost.select(); }
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') { e.preventDefault(); Terminals.setMulti(!Terminals.multi); }
     if (e.ctrlKey && e.key === 'Tab' && !e.target.closest('.xterm')) { e.preventDefault(); Terminals.cycle(e.shiftKey ? -1 : 1); }

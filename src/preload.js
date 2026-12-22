@@ -100,6 +100,9 @@ contextBridge.exposeInMainWorld('api', {
     saveText: (name, content) => call('dialog:saveText', name, content),
     saveBinary: (name, data, filters) => call('dialog:saveBinary', name, data, filters),
   },
+  help: {
+    readme: (lang) => call('app:readme', lang),
+  },
   update: {
     check: () => call('update:check'),
     onStatus: (fn) => on('update:status', fn),

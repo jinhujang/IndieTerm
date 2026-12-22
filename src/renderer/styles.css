@@ -29,11 +29,20 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .hidden { display: none !important; }
 
 body { display: flex; flex-direction: column; }
-#toolbar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--bg2); border-bottom: 1px solid var(--line); flex: none; }
+#toolbar { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 40px; box-sizing: border-box; background: var(--bg2); border-bottom: 1px solid var(--line); flex: none;
+  /* 타이틀 바 대신: 빈 곳을 끌면 창 이동, 두 번 누르면 최대화. 오른쪽은 창 버튼 자리 */
+  -webkit-app-region: drag; padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 150px)) + 8px); }
+#toolbar button, #toolbar input, #toolbar select, #toolbar label, #toolbar a, #toolbar .admin-badge { -webkit-app-region: no-drag; }
+#modal-root .backdrop, .modal, #toasts, #ctx-menu { -webkit-app-region: no-drag; }
 #toolbar .brand { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #fff; }
 #toolbar .brand img { width: 20px; height: 20px; }
-#toolbar .quick { display: flex; gap: 4px; }
-#qc-host { width: 230px; }
+#toolbar .quick { display: flex; gap: 4px; flex: 0 1 auto; min-width: 0; }
+#qc-host { width: 230px; flex: 0 1 230px; min-width: 80px; }
+#qc-cred { flex: 0 1 auto; min-width: 70px; }
+#toolbar > *:not(.quick):not(.spacer) { flex: none; }
+/* 창이 좁으면 글자를 줄여 오른쪽 창 버튼과 겹치지 않게 */
+@media (max-width: 1320px) { #toolbar .tb-label, #btn-help .txt { display: none; } }
+@media (max-width: 1100px) { #btn-creds .txt, #btn-multi .txt { display: none; } }
 .tb-group { display: flex; align-items: center; gap: 4px; padding-left: 10px; border-left: 1px solid var(--line); }
 .tb-label { color: var(--muted); margin-right: 2px; }
 .spacer { flex: 1; }
@@ -342,3 +351,19 @@ table.grid tr.sel td { background: var(--sel); }
 .lang-pick button:last-child { border-radius: 0 4px 4px 0; }
 .lang-pick button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .settings-ver { margin-top: 10px; color: var(--muted); font-size: 12px; text-align: right; }
+
+/* 도움말 (README) */
+.md-help { user-select: text; line-height: 1.6; font-size: 13px; max-height: calc(90vh - 130px); }
+.md-help h2 { font-size: 20px; margin: 4px 0 10px; border: none; padding: 0; }
+.md-help h3 { font-size: 15px; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.md-help h4, .md-help h5 { font-size: 13px; margin: 12px 0 4px; }
+.md-help p { margin: 6px 0; }
+.md-help ul, .md-help ol { margin: 4px 0; padding-left: 22px; }
+.md-help li { margin: 2px 0; }
+.md-help code { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-family: Consolas, monospace; font-size: 12px; }
+.md-help pre { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; overflow: auto; }
+.md-help pre code { border: none; padding: 0; background: none; }
+.md-help table { border-collapse: collapse; margin: 6px 0; }
+.md-help th, .md-help td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+.md-help th { background: var(--bg3); }
+.md-help a, .modal .foot a { color: #9fc3ff; }
