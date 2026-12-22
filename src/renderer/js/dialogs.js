@@ -220,7 +220,7 @@ const Dialogs = {
         path: el('input', { value: o.path || '', placeholder: tx('예: /admin (선택 사항)') }),
         openMode: el('select', null, el('option', { value: 'tab', text: tx('프로그램 안 탭') }), el('option', { value: 'external', text: tx('기본 웹 브라우저') })),
         ignoreCert: chk(o.ignoreCert),
-        fullscreen: chk(o.fullscreen),
+        windowMode: el('select', null, el('option', { value: 'full', text: tx('전체 화면 (타이틀 바 없음)') }), el('option', { value: 'window', text: tx('창 (타이틀 바 있음)') })),
         width: el('input', { type: 'number', value: o.width || 1600, min: 640, max: 7680, style: { width: '90px', flex: 'none' } }),
         height: el('input', { type: 'number', value: o.height || 900, min: 480, max: 4320, style: { width: '90px', flex: 'none' } }),
         multimon: chk(o.multimon),
@@ -243,6 +243,10 @@ const Dialogs = {
       ui.newline.value = o.newline || 'cr';
       const baudList = el('datalist#dlg-baud-list', null, ...BAUD_RATES.map((b) => el('option', { value: b })));
       ui.openMode.value = o.openMode === 'external' ? 'external' : 'tab';
+      ui.windowMode.value = o.windowMode === 'window' ? 'window' : 'full';
+      // 전체 화면이면 모니터 크기를 그대로 쓰므로 창 크기 칸은 끈다.
+      const syncRdpWindow = () => { const off = ui.windowMode.value !== 'window'; ui.width.disabled = off; ui.height.disabled = off; };
+      ui.windowMode.addEventListener('change', syncRdpWindow);
       ui.implicit.addEventListener('change', () => {
         if (ui.implicit.checked && Number(port.value) === 21) port.value = 990;
         if (!ui.implicit.checked && Number(port.value) === 990) port.value = 21;
@@ -273,7 +277,8 @@ const Dialogs = {
           if (p === 'https') add(field('', el('label', null, ui.ignoreCert, tx(' 인증서 오류 무시 (장비 자체 인증서)'))));
           credHint.textContent = tx('계정 세트를 고르면 웹 기본 인증(Basic) 창에 자동으로 넣습니다.');
         } else if (p === 'rdp') {
-          add(field(tx('화면'), el('div.row', null, el('label', null, ui.fullscreen, tx(' 전체 화면')), el('span', { text: tx('창 크기'), style: { color: 'var(--muted)' } }), ui.width, el('span', { text: '×' }), ui.height)));
+          add(field(tx('화면'), ui.windowMode), field(tx('창 크기'), el('div.row', null, ui.width, el('span', { text: '×' }), ui.height, el('span', { text: tx('창으로 열 때만 씁니다'), style: { color: 'var(--muted)' } }))));
+          syncRdpWindow();
           add(field('', el('div.row', { style: { flexWrap: 'wrap', gap: '14px' } },
             el('label', null, ui.multimon, tx(' 모니터 여러 개 사용')), el('label', null, ui.admin, tx(' 관리자(콘솔) 세션')),
             el('label', null, ui.redirectClipboard, tx(' 클립보드 공유')), el('label', null, ui.redirectDrives, tx(' 내 PC 드라이브 연결')))));
@@ -299,7 +304,7 @@ const Dialogs = {
       });
       const collectOptions = () => ({
         path: ui.path.value, openMode: ui.openMode.value, ignoreCert: ui.ignoreCert.checked,
-        fullscreen: ui.fullscreen.checked, width: Number(ui.width.value), height: Number(ui.height.value),
+        windowMode: ui.windowMode.value, width: Number(ui.width.value), height: Number(ui.height.value),
         multimon: ui.multimon.checked, admin: ui.admin.checked, redirectClipboard: ui.redirectClipboard.checked,
         redirectDrives: ui.redirectDrives.checked, implicit: ui.implicit.checked,
         baudRate: Number(ui.baudRate.value) || 9600, dataBits: Number(ui.dataBits.value), parity: ui.parity.value,

@@ -80,7 +80,7 @@ function exportCsv(store, includePasswords) {
     const ser = s.protocol === 'serial';
     rows.push([
       s.groupId ? store.groupPath(s.groupId) : '', s.name, s.protocol, s.host, ser ? '' : s.port, username, password, setName, s.note || '',
-      o.path || '', o.openMode || '', o.ignoreCert ? 1 : '', o.fullscreen ? 1 : '', s.protocol === 'rdp' ? o.width : '', s.protocol === 'rdp' ? o.height : '',
+      o.path || '', o.openMode || '', o.ignoreCert ? 1 : '', s.protocol === 'rdp' ? (o.windowMode === 'window' ? 0 : 1) : '', s.protocol === 'rdp' ? o.width : '', s.protocol === 'rdp' ? o.height : '',
       o.multimon ? 1 : '', o.admin ? 1 : '', o.implicit ? 1 : '',
       ser ? o.baudRate : '', ser ? o.dataBits : '', ser ? o.parity : '', ser ? o.stopBits : '', ser ? o.flowControl : '',
       s.protocol === 'rdp' ? (o.redirectClipboard === false ? 0 : 1) : '',
@@ -138,7 +138,7 @@ function importCsv(store, buf) {
       port: Number(v.port) || DEFAULT_PORTS[protocol], username: v.username || '', credentialId, note: v.note || '',
       options: {
         path: v.path, openMode: v.open_mode, ignoreCert: yes(v.ignore_cert),
-        fullscreen: yes(v.rdp_fullscreen), width: v.rdp_width, height: v.rdp_height,
+        windowMode: String(v.rdp_fullscreen || '').trim() === '' || yes(v.rdp_fullscreen) ? 'full' : 'window', width: v.rdp_width, height: v.rdp_height,
         multimon: yes(v.rdp_multimon), admin: yes(v.rdp_admin), implicit: yes(v.ftps_implicit),
         baudRate: v.baud_rate || (protocol === 'serial' ? v.port : ''), dataBits: v.data_bits, parity: (v.parity || '').toLowerCase(),
         stopBits: v.stop_bits, flowControl: (v.flow_control || '').toLowerCase(),

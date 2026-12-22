@@ -4,7 +4,7 @@ cd /d "%~dp0"
 call npm install || goto :err
 call npm run dist || goto :err
 echo.
-echo Done: dist\IndieTerm-Setup-1.4.4.exe
+echo Done: dist\IndieTerm-Setup-1.4.5.exe
 pause
 exit /b 0
 :err

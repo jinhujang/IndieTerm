@@ -43,7 +43,9 @@ VIAddVersionKey /LANG=1042 "LegalCopyright" "${APPNAME}"
 !define MUI_ICON "..\build\icon.ico"
 !define MUI_UNICON "..\build\icon.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXENAME}"
+; IndieTerm은 관리자 권한으로 실행되므로(UAC) Exec 대신 ShellExecute로 연다.
+!define MUI_FINISHPAGE_RUN ""
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchApp
 !define MUI_FINISHPAGE_RUN_TEXT "$(TXT_RUN)"
 ; 설치 시작할 때 언어(한국어/English)를 고르게 하고, 고른 언어를 기억한다.
 !define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
@@ -118,7 +120,11 @@ Function .onInstSuccess
   ClearErrors
   ${GetOptions} $0 "/RUN" $1
   IfErrors +2
-    Exec '"$INSTDIR\${EXENAME}"'
+    ExecShell "open" "$INSTDIR\${EXENAME}"
+FunctionEnd
+
+Function LaunchApp
+  ExecShell "open" "$INSTDIR\${EXENAME}"
 FunctionEnd
 
 Function un.onInit

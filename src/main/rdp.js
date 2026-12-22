@@ -12,16 +12,24 @@ function hostPort(host, port) {
   return Number(port) && Number(port) !== 3389 ? `${h}:${port}` : h;
 }
 
+// 전체 화면인지 (windowMode가 없으면 전체 화면)
+function isFull(opt) { return (opt || {}).windowMode !== 'window'; }
+
 // .rdp 파일 내용 만들기 (비밀번호는 넣지 않는다)
 function buildRdpFile(o) {
   const opt = o.options || {};
-  const w = opt.width || 1600;
-  const h = opt.height || 900;
+  const full = isFull(opt);
   const lines = [
     `full address:s:${hostPort(o.host, o.port)}`,
-    `screen mode id:i:${opt.fullscreen ? 2 : 1}`,
-    `desktopwidth:i:${w}`,
-    `desktopheight:i:${h}`,
+    `screen mode id:i:${full ? 2 : 1}`,
+  ];
+  if (full) {
+    // 전체 화면: 타이틀 바 없이 모니터 크기 그대로. 위쪽 연결 막대는 숨겨 두고 마우스를 맨 위로 올리면 나온다.
+    lines.push('displayconnectionbar:i:1', 'pinconnectionbar:i:0');
+  } else {
+    lines.push(`desktopwidth:i:${opt.width || 1600}`, `desktopheight:i:${opt.height || 900}`);
+  }
+  lines.push(
     'session bpp:i:32',
     `use multimon:i:${opt.multimon ? 1 : 0}`,
     `administrative session:i:${opt.admin ? 1 : 0}`,
@@ -31,7 +39,7 @@ function buildRdpFile(o) {
     'autoreconnection enabled:i:1',
     'authentication level:i:2',
     'prompt for credentials:i:0',
-  ];
+  );
   if (opt.redirectDrives) lines.push('drivestoredirect:s:*');
   if (o.username) lines.push(`username:s:${o.username}`);
   return lines.join('\r\n') + '\r\n';
@@ -73,7 +81,7 @@ async function launch(o, log) {
   const args = [`/v:${hostPort(o.host, o.port)}`, '/cert:tofu', '+auto-reconnect', '/dynamic-resolution'];
   if (o.username) args.push(`/u:${o.username}`);
   if (o.password) args.push(`/p:${o.password}`);
-  if (opt.fullscreen) args.push('/f'); else args.push(`/size:${opt.width || 1600}x${opt.height || 900}`);
+  if (isFull(opt)) args.push('/f'); else args.push(`/size:${opt.width || 1600}x${opt.height || 900}`);
   if (opt.multimon) args.push('/multimon');
   if (opt.admin) args.push('/admin');
   if (opt.redirectClipboard !== false) args.push('+clipboard');

@@ -366,6 +366,9 @@ class ConnectionManager {
       this._status(id, 'closed', tf`원격 데스크톱 창이 닫혔습니다${code ? tf` (코드 ${code})` : ''}.`, conn);
     });
     this._emitData(conn, tf`\x1b[32m원격 데스크톱 창을 열었습니다: ${auth.username ? auth.username + '@' : ''}${p.host}:${conn.port}\x1b[0m\r\n\x1b[90m이 탭을 닫으면 원격 데스크톱 창도 닫힙니다.\x1b[0m\r\n`);
+    if ((p.options || {}).windowMode !== 'window') {
+      this._emitData(conn, '\x1b[90m' + tx('전체 화면으로 열었습니다. 마우스를 화면 맨 위 가운데로 올리면 연결 막대(최소화·창 모드·닫기)가 나옵니다. Ctrl+Alt+Break로 창 모드와 전체 화면을 오갑니다.') + '\x1b[0m\r\n');
+    }
     this._status(id, 'connected', `rdp ${p.host}`, conn);
     return { ok: true, protocol: 'rdp', username: auth.username };
   }

@@ -49,7 +49,9 @@ function cleanOptions(protocol, o) {
   if (protocol === 'rdp') {
     const n = (v, d) => { const x = parseInt(v, 10); return Number.isFinite(x) && x > 0 ? x : d; };
     return {
-      fullscreen: !!o.fullscreen,
+      // 1.4.5부터 기본은 타이틀 바 없는 전체 화면. 예전 세션(windowMode 없음)도 전체 화면으로 연다.
+      windowMode: o.windowMode === 'window' ? 'window' : 'full',
+      fullscreen: o.windowMode !== 'window',
       width: n(o.width, 1600), height: n(o.height, 900),
       multimon: !!o.multimon, admin: !!o.admin,
       redirectClipboard: o.redirectClipboard !== false, redirectDrives: !!o.redirectDrives, // 클립보드 공유는 기본으로 켬
