@@ -1,11 +1,11 @@
 # IndieTerm
 
-A terminal and remote-access program for Windows, used like MobaXterm. (Electron + xterm.js + ssh2)
+A terminal and remote-access program for Windows. (Electron + xterm.js + ssh2)
 It saves and connects to SSH, Telnet, serial (COM port), Remote Desktop (RDP), HTTP/HTTPS and FTP/FTPS sessions, and opens CMD and PowerShell as tabs inside the program.
 The Korean manual is `README.md`.
 
 ## Installation
-Run `IndieTerm-Setup-1.4.6.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
+Run `IndieTerm-Setup-1.4.7.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
 From 1.4.5, IndieTerm **always runs as administrator**. The Windows UAC prompt appears every time you start it.
 During setup, the "Download and install Npcap" option (selected by default) downloads Npcap from npcap.com and opens Npcap's own installer. Npcap is only needed for packet capture; you can leave it out and install it later from the packet capture screen. It is skipped if Npcap is already installed.
 The program has no code signature, so if SmartScreen warns you on the first run, click **More info → Run anyway**.
@@ -46,7 +46,7 @@ To uninstall, use the app list in Windows Settings or "Uninstall IndieTerm" in t
 - **Packet capture**: Adapter selection, capture filter (BPF, e.g. `host 192.168.0.1`, `port 22`), all packets (promiscuous mode). Packet list (number, time, source, destination, protocol, length, info), display filter (`arp`, `dhcp`, `icmp`, `dns`, `stp`, `lldp`, `cdp`, `tcp.port==22`, `ip.addr==10.0.0.1`, `and/or/not`, parentheses), packet details (fields by layer) and hex view, save as pcap (opens in Wireshark) and open pcap/pcapng. Decodes Ethernet, VLAN, ARP, IPv4/IPv6, ICMP, TCP, UDP, DNS, DHCP, HTTP, TLS (SNI), SSH, SNMP, Syslog, NTP, TFTP, STP/RSTP, LLDP, CDP, LACP, VRRP, HSRP, OSPF and more. Npcap is required on Windows
 - **Follow TCP stream**: Right-click a TCP packet in the capture list → "Follow TCP stream" (or the button in the display filter bar). The data of that one connection is reassembled in order (out-of-order packets sorted, retransmissions skipped, gaps marked), with data sent by the client in red and by the server in blue. View as ASCII, UTF-8, EUC-KR (Korean), hex dump or raw hex, choose a direction (both / one side), find, copy, save as text (.txt) or raw bytes (.bin), and "Show only this stream" filters the packet list. Click the text to jump to that packet
 - **Local shell**: Opens CMD, PowerShell (pwsh, WSL) as tabs inside the program from the "Tools" tab on the left. Broadcast input and split view work the same way
-- **Administrator rights**: From 1.4.5 IndieTerm always runs as administrator, so all CMD and PowerShell tabs run as administrator too ("Administrator" is shown next to the name at the top left)
+- **Administrator rights**: From 1.4.5 IndieTerm always runs as administrator, so all CMD and PowerShell tabs run as administrator too. Because it is always administrator, no separate "Administrator" label is shown
 - **Terminal**: SSH, Telnet (automatic login), local shell, multiple tabs, drag tabs to reorder, press `R` to reconnect after a disconnect
 - **Split view**: 1 pane / 2 side by side / 2 stacked / 4 panes / tile all
 - **Broadcast input**: Turn on "Broadcast input" in the toolbar to send the same keys to every visible terminal. You can also send a one-line command to all of them from the command line at the bottom
@@ -75,7 +75,7 @@ Install Node.js 20 or later on Windows, then run `build-windows.bat` in this fol
 ```
 npm install && npm run dist
 ```
-The result is `dist\IndieTerm-Setup-1.4.6.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
+The result is `dist\IndieTerm-Setup-1.4.7.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
 To just run it during development: `npm install`, then `npm start`.
 
 `installer/installer.nsi` is the script used to build the installer with makensis on Linux (it packs electron-builder's win-unpacked folder).

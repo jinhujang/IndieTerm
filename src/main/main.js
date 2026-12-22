@@ -93,7 +93,6 @@ function createWindow() {
     } catch { /* ignore */ }
   });
   win.on('closed', () => { win = null; });
-  localshell.isAdmin().then((admin) => { if (admin && win) win.setTitle(tx('IndieTerm (관리자)')); });
 }
 
 // ---------------- IPC ----------------

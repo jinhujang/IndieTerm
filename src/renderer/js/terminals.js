@@ -486,8 +486,7 @@ const Terminals = {
   },
 
   openLocal(shell) {
-    const admin = App.info && App.info.isAdmin;
-    const t = this.create({ protocol: 'local', host: 'localhost', port: 0, shell: shell.id, title: shell.label + (admin ? tx(' (관리자)') : '') });
+    const t = this.create({ protocol: 'local', host: 'localhost', port: 0, shell: shell.id, title: shell.label });
     t.connect();
     return t;
   },

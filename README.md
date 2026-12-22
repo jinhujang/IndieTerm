@@ -1,10 +1,10 @@
 # IndieTerm
 
-MobaXterm처럼 쓰는 Windows용 터미널·원격 접속 프로그램입니다. (Electron + xterm.js + ssh2)
+Windows용 터미널·원격 접속 프로그램입니다. (Electron + xterm.js + ssh2)
 SSH, 텔넷, 시리얼(COM 포트), 원격 데스크톱(RDP), HTTP/HTTPS, FTP/FTPS 세션을 저장해 두고 접속하며, CMD·PowerShell도 프로그램 안 탭으로 엽니다.
 
 ## 설치
-`IndieTerm-Setup-1.4.6.exe`를 실행하면 설치됩니다. 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\IndieTerm`)에 설치되고, 바탕화면·시작 메뉴 바로가기가 생깁니다.
+`IndieTerm-Setup-1.4.7.exe`를 실행하면 설치됩니다. 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\IndieTerm`)에 설치되고, 바탕화면·시작 메뉴 바로가기가 생깁니다.
 IndieTerm은 1.4.5부터 **항상 관리자 권한으로 실행**됩니다. 실행할 때마다 Windows UAC 확인 창이 뜹니다.
 설치 중 "Npcap 받아서 설치" 항목(기본 선택)이 npcap.com에서 Npcap을 내려받아 Npcap 자체 설치 창을 띄웁니다. 패킷 캡처에만 필요하고, 빼고 설치한 뒤 나중에 패킷 캡처 화면에서 설치해도 됩니다. 이미 설치돼 있으면 건너뜁니다.
 코드 서명이 없어서 처음 실행할 때 SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 누르면 됩니다.
@@ -45,7 +45,7 @@ IndieTerm은 1.4.5부터 **항상 관리자 권한으로 실행**됩니다. 실�
 - **패킷 캡처**: 어댑터 선택, 캡처 필터(BPF, 예: `host 192.168.0.1`, `port 22`), 모든 패킷(무차별 모드). 목록(번호·시간·출발지·목적지·프로토콜·길이·정보), 표시 필터(`arp`, `dhcp`, `icmp`, `dns`, `stp`, `lldp`, `cdp`, `tcp.port==22`, `ip.addr==10.0.0.1`, `and/or/not`, 괄호), 패킷 상세(계층별 항목)와 16진수 보기, pcap 저장(Wireshark에서 열림)·pcap/pcapng 열기. 이더넷·VLAN·ARP·IPv4/IPv6·ICMP·TCP·UDP·DNS·DHCP·HTTP·TLS(SNI)·SSH·SNMP·Syslog·NTP·TFTP·STP/RSTP·LLDP·CDP·LACP·VRRP·HSRP·OSPF 등을 풀어 보여 줌. Windows에서는 Npcap이 필요
 - **TCP 스트림 따라가기**: 캡처 목록에서 TCP 패킷을 오른쪽 클릭 → "TCP 스트림 따라가기"(또는 표시 필터 줄의 버튼). 그 연결 하나의 데이터를 순서대로 다시 맞춰(순서 바뀐 패킷 정렬, 재전송 건너뜀, 빠진 구간 표시) 클라이언트가 보낸 것은 빨간색, 서버가 보낸 것은 파란색으로 보여 줌. 보기 방식 ASCII·UTF-8·EUC-KR(한글)·Hex 덤프·원본 Hex, 방향(양쪽/한쪽) 선택, 찾기, 복사, 텍스트(.txt)나 원본 바이트(.bin)로 저장, "이 스트림만 보기"로 패킷 목록에 필터 걸기. 글자를 누르면 그 패킷으로 이동
 - **로컬 셸**: 왼쪽 "툴" 탭에서 CMD·PowerShell(·pwsh·WSL)을 프로그램 안 탭으로 엶. 동시 입력·화면 분할도 똑같이 됨
-- **관리자 권한**: 1.4.5부터 IndieTerm이 항상 관리자 권한으로 실행되므로 CMD·PowerShell 탭도 모두 관리자 권한(왼쪽 위 이름 옆에 "관리자" 표시)
+- **관리자 권한**: 1.4.5부터 IndieTerm이 항상 관리자 권한으로 실행되므로 CMD·PowerShell 탭도 모두 관리자 권한. 항상 관리자 권한이라 화면에 따로 "관리자" 표시는 하지 않음
 - **터미널**: SSH, 텔넷(자동 로그인), 로컬 셸, 탭 여러 개, 탭 끌어서 순서 변경, 연결이 끊기면 `R`로 재접속
 - **화면 분할**: 1개 / 좌우 2분할 / 상하 2분할 / 4분할 / 전체 바둑판
 - **동시 입력**: 툴바의 "동시 입력"을 켜면 보이는 터미널 모두에 같은 키 입력이 들어감. 아래 명령줄에서 한 줄 명령을 한꺼번에 보낼 수도 있음
@@ -74,7 +74,7 @@ Windows에 Node.js 20 이상을 설치한 뒤 이 폴더에서 `build-windows.ba
 ```
 npm install && npm run dist
 ```
-결과물은 `dist\IndieTerm-Setup-1.4.6.exe`입니다. GitHub에 올렸다면 `.github/workflows/build-windows.yml` 워크플로를 Actions 탭에서 실행해도 같은 설치 파일이 만들어집니다.
+결과물은 `dist\IndieTerm-Setup-1.4.7.exe`입니다. GitHub에 올렸다면 `.github/workflows/build-windows.yml` 워크플로를 Actions 탭에서 실행해도 같은 설치 파일이 만들어집니다.
 개발 중 실행만 하려면 `npm install` 후 `npm start`.
 
 `installer/installer.nsi`는 Linux에서 makensis로 설치 파일을 만들 때 쓴 스크립트입니다(electron-builder의 win-unpacked 폴더를 묶음).

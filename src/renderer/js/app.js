@@ -4,7 +4,6 @@
 async function boot() {
   await App.reload();
   try { App.info = await window.api.appInfo(); } catch { App.info = {}; }
-  if (App.info.isAdmin) $('#admin-badge').classList.remove('hidden');
   App.updateTitle();
   // 업데이트 진행 상황은 아래 상태 줄에 보여 준다.
   if (window.api.update) window.api.update.onStatus((p) => { if (p && p.text) setStatus(p.text); });
@@ -106,7 +105,7 @@ async function boot() {
   const toolItem = (icon, title, sub, onClick) => el('button.tool-item', { on: { click: onClick } },
     el('span.ti', { text: icon }), el('span.tt', null, el('b', { text: title }), el('small', { text: sub })));
   for (const sh of shells) {
-    $('#shell-list').append(toolItem(shellIcon(sh.id), sh.label, App.info.isAdmin ? tx('관리자 권한 탭으로 열기') : tx('프로그램 안 탭으로 열기'), () => Terminals.openLocal(sh)));
+    $('#shell-list').append(toolItem(shellIcon(sh.id), sh.label, tx('프로그램 안 탭으로 열기'), () => Terminals.openLocal(sh)));
   }
   if (!shells.length) $('#shell-list').append(el('div.tool-hint', { text: tx('사용할 수 있는 셸이 없습니다.') }));
   $('#admin-note').classList.toggle('hidden', !App.info.isAdmin);

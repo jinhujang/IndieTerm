@@ -210,7 +210,7 @@ const App = {
   // 창 제목과 왼쪽 위에 버전 표시
   updateTitle() {
     const v = (this.info && this.info.version) || '';
-    document.title = this.info && this.info.isAdmin ? tf`IndieTerm ${v} (관리자)` : `IndieTerm ${v}`.trim();
+    document.title = `IndieTerm ${v}`.trim();
     const ve = document.getElementById('app-version');
     if (ve) { ve.textContent = v ? `v${v}` : ''; ve.title = tf`IndieTerm 버전 ${v}`; }
   },
