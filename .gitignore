@@ -3,3 +3,8 @@ dist/
 *.log
 .env
 *.rdp
+# 코드 서명 비밀키는 저장소에 올리지 않음
+signing/
+*.pfx
+*.p12
+*.key

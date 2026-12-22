@@ -4,10 +4,10 @@ Windows용 터미널·원격 접속 프로그램입니다. (Electron + xterm.js 
 SSH, 텔넷, 시리얼(COM 포트), 원격 데스크톱(RDP), HTTP/HTTPS, FTP/FTPS 세션을 저장해 두고 접속하며, CMD·PowerShell도 프로그램 안 탭으로 엽니다.
 
 ## 설치
-`IndieTerm-Setup-1.4.7.exe`를 실행하면 설치됩니다. 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\IndieTerm`)에 설치되고, 바탕화면·시작 메뉴 바로가기가 생깁니다.
+`IndieTerm-Setup-1.4.8.exe`를 실행하면 설치됩니다. 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\IndieTerm`)에 설치되고, 바탕화면·시작 메뉴 바로가기가 생깁니다.
 IndieTerm은 1.4.5부터 **항상 관리자 권한으로 실행**됩니다. 실행할 때마다 Windows UAC 확인 창이 뜹니다.
 설치 중 "Npcap 받아서 설치" 항목(기본 선택)이 npcap.com에서 Npcap을 내려받아 Npcap 자체 설치 창을 띄웁니다. 패킷 캡처에만 필요하고, 빼고 설치한 뒤 나중에 패킷 캡처 화면에서 설치해도 됩니다. 이미 설치돼 있으면 건너뜁니다.
-코드 서명이 없어서 처음 실행할 때 SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 누르면 됩니다.
+설치 파일은 자체 서명 인증서로 서명되어 있습니다. 인증서를 넣지 않은 PC에서 SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 누르면 됩니다. 사내 PC에 인증서를 넣는 방법은 아래 "사내 배포와 코드 서명"을 보세요.
 제거는 Windows 설정의 앱 목록이나 시작 메뉴의 "IndieTerm 제거"로 합니다. 저장된 서버 목록과 계정(`%APPDATA%\IndieTerm`)은 제거 후에도 남습니다.
 
 ## 화면 언어 (한국어 / English)
@@ -17,6 +17,19 @@ IndieTerm은 1.4.5부터 **항상 관리자 권한으로 실행**됩니다. 실�
 - **도움말**(메뉴 줄 오른쪽 `? 도움말` 또는 F1)은 이 설명서를 프로그램 안에서 보여 줍니다. 화면 언어가 한국어면 한글, English면 영문 설명서(`README.en.md`)가 나옵니다.
 - "자동"은 설치할 때 고른 언어를 쓰고, 그 기록이 없으면 Windows 표시 언어(한국어면 한국어, 그 밖에는 영어)를 따릅니다.
 - 번역 사전은 `src/i18n-en.js`(한글 원문 → 영어)입니다. 화면 글자를 고칠 때 한글 원문과 영문을 함께 고치면 됩니다.
+
+## 사내 배포와 코드 서명
+- 1.4.8부터 IndieTerm.exe와 설치 파일은 무료 자체 서명 인증서(이름 `IndieTerm`, 2036년 12월까지 유효)로 서명됩니다.
+- 자체 서명 인증서라서 **인증서를 넣은 PC에서만** 믿을 수 있는 게시자로 나옵니다. 넣은 PC에서는 UAC 확인 창에 "알 수 없는 게시자" 대신 게시자 `IndieTerm`이 나옵니다. 인터넷에서 받은 파일은 SmartScreen 경고가 계속 나올 수 있으니, 사내 공유 폴더로 나눠 주는 것이 좋습니다.
+- **PC 한 대에 넣기**: 공개 인증서 `IndieTerm-codesign.cer`를 받아 관리자 PowerShell에서 아래를 실행합니다. 신뢰할 수 있는 루트 인증 기관과 신뢰할 수 있는 게시자에 들어갑니다.
+```
+Import-Certificate -FilePath .\IndieTerm-codesign.cer -CertStoreLocation Cert:\LocalMachine\Root; Import-Certificate -FilePath .\IndieTerm-codesign.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+```
+  관리자 명령 프롬프트라면 `certutil -addstore -f Root IndieTerm-codesign.cer` 와 `certutil -addstore -f TrustedPublisher IndieTerm-codesign.cer` 를 실행해도 됩니다. `scripts/install-cert.ps1`도 같은 일을 하고, `-Remove`를 붙이면 뺍니다.
+- **여러 대(도메인)에 넣기**: 그룹 정책 관리에서 배포할 GPO를 편집해 **컴퓨터 구성 → 정책 → Windows 설정 → 보안 설정 → 공개 키 정책**으로 갑니다. **신뢰할 수 있는 루트 인증 기관**과 **신뢰할 수 있는 게시자**에서 각각 오른쪽 클릭 → 가져오기로 `IndieTerm-codesign.cer`를 넣으면, 다음 정책 새로 고침(`gpupdate /force`) 때 PC들에 들어갑니다.
+- 서명 확인: 설치 파일 오른쪽 클릭 → 속성 → **디지털 서명** 탭에 `IndieTerm`이 나오면 서명된 파일입니다.
+- 비밀키 `IndieTerm-codesign.pfx`는 저장소에 올리지 않습니다(`.gitignore`). 직접 빌드할 때 이 파일을 `signing\` 폴더에 두면 `build-windows.bat`이 자동으로 서명합니다. Linux에서는 `scripts/sign-linux.sh`(osslsigncode)를 씁니다. 비밀키가 밖으로 나가면 누구나 IndieTerm 이름으로 서명할 수 있으니 안전한 곳에만 두세요.
+- 서명에 타임스탬프가 없어서 인증서가 끝나는 2036년 12월 이후에는 서명이 만료된 것으로 나옵니다. 그 전에 새 인증서로 다시 서명하면 됩니다.
 
 ## 자동 업데이트
 - IndieTerm은 실행할 때와 6시간마다 GitHub 저장소 `jinhujang/IndieTerm`의 최신 릴리스를 확인합니다. 새 버전이 있으면 "받아서 설치 / 나중에 / 이 버전 건너뛰기"를 묻습니다.
@@ -74,7 +87,7 @@ Windows에 Node.js 20 이상을 설치한 뒤 이 폴더에서 `build-windows.ba
 ```
 npm install && npm run dist
 ```
-결과물은 `dist\IndieTerm-Setup-1.4.7.exe`입니다. GitHub에 올렸다면 `.github/workflows/build-windows.yml` 워크플로를 Actions 탭에서 실행해도 같은 설치 파일이 만들어집니다.
+결과물은 `dist\IndieTerm-Setup-1.4.8.exe`입니다. GitHub에 올렸다면 `.github/workflows/build-windows.yml` 워크플로를 Actions 탭에서 실행해도 같은 설치 파일이 만들어집니다.
 개발 중 실행만 하려면 `npm install` 후 `npm start`.
 
 `installer/installer.nsi`는 Linux에서 makensis로 설치 파일을 만들 때 쓴 스크립트입니다(electron-builder의 win-unpacked 폴더를 묶음).
@@ -91,4 +104,4 @@ npm install && npm run dist
 ## 아직 없는 것
 - VNC, X11 포워딩, SSH 터널링(포트 포워딩)
 - 패킷 캡처의 통계 그래프
-- 코드 서명
+- 공인 기관 코드 서명 인증서(지금은 자체 서명이라 인증서를 넣은 PC에서만 믿음)

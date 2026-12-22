@@ -5,10 +5,10 @@ It saves and connects to SSH, Telnet, serial (COM port), Remote Desktop (RDP), H
 The Korean manual is `README.md`.
 
 ## Installation
-Run `IndieTerm-Setup-1.4.7.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
+Run `IndieTerm-Setup-1.4.8.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
 From 1.4.5, IndieTerm **always runs as administrator**. The Windows UAC prompt appears every time you start it.
 During setup, the "Download and install Npcap" option (selected by default) downloads Npcap from npcap.com and opens Npcap's own installer. Npcap is only needed for packet capture; you can leave it out and install it later from the packet capture screen. It is skipped if Npcap is already installed.
-The program has no code signature, so if SmartScreen warns you on the first run, click **More info → Run anyway**.
+The installer is signed with a self-signed certificate. On PCs without that certificate, if SmartScreen warns you, click **More info → Run anyway**. See "Internal deployment and code signing" below to install the certificate on company PCs.
 To uninstall, use the app list in Windows Settings or "Uninstall IndieTerm" in the Start menu. Your saved server list and accounts (`%APPDATA%\IndieTerm`) stay after uninstalling.
 
 ## Display language (한국어 / English)
@@ -18,6 +18,19 @@ To uninstall, use the app list in Windows Settings or "Uninstall IndieTerm" in t
 - **Help** (`? Help` at the right of the menu bar, or F1) shows this manual inside the program. When the display language is English you see this English manual; when it is Korean you see the Korean one (`README.md`).
 - "Auto" uses the language chosen during setup; without that, it follows the Windows display language (Korean for Korean, English otherwise).
 - The translation dictionary is `src/i18n-en.js` (Korean original → English). When you change on-screen text, change the Korean original and the English text together.
+
+## Internal deployment and code signing
+- From 1.4.8, IndieTerm.exe and the installer are signed with a free self-signed certificate (name `IndieTerm`, valid until December 2036).
+- Because it is self-signed, the publisher is trusted **only on PCs where the certificate is installed**. On those PCs the UAC prompt shows the publisher `IndieTerm` instead of "Unknown publisher". Files downloaded from the internet may still get a SmartScreen warning, so sharing the installer from an internal file share works best.
+- **One PC**: get the public certificate `IndieTerm-codesign.cer` and run the line below in an administrator PowerShell. It adds the certificate to Trusted Root Certification Authorities and Trusted Publishers.
+```
+Import-Certificate -FilePath .\IndieTerm-codesign.cer -CertStoreLocation Cert:\LocalMachine\Root; Import-Certificate -FilePath .\IndieTerm-codesign.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+```
+  In an administrator command prompt, `certutil -addstore -f Root IndieTerm-codesign.cer` and `certutil -addstore -f TrustedPublisher IndieTerm-codesign.cer` do the same. `scripts/install-cert.ps1` does it too, and `-Remove` takes it out again.
+- **Many PCs (domain)**: in Group Policy Management, edit the GPO to deploy and go to **Computer Configuration → Policies → Windows Settings → Security Settings → Public Key Policies**. Right-click **Trusted Root Certification Authorities** and **Trusted Publishers**, choose Import and add `IndieTerm-codesign.cer` to each. PCs get it at the next policy refresh (`gpupdate /force`).
+- To check: right-click the installer → Properties → **Digital Signatures** tab shows `IndieTerm` when the file is signed.
+- The private key `IndieTerm-codesign.pfx` is never committed to the repository (`.gitignore`). When you build yourself, put it in the `signing\` folder and `build-windows.bat` signs automatically. On Linux, use `scripts/sign-linux.sh` (osslsigncode). Anyone holding the private key can sign as IndieTerm, so keep it somewhere safe.
+- The signature has no timestamp, so after the certificate ends in December 2036 the signature shows as expired. Re-sign with a new certificate before then.
 
 ## Automatic updates
 - IndieTerm checks the latest release of the GitHub repository `jinhujang/IndieTerm` at startup and every 6 hours. When a new version is available, it asks "Download and install / Later / Skip this version".
@@ -75,7 +88,7 @@ Install Node.js 20 or later on Windows, then run `build-windows.bat` in this fol
 ```
 npm install && npm run dist
 ```
-The result is `dist\IndieTerm-Setup-1.4.7.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
+The result is `dist\IndieTerm-Setup-1.4.8.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
 To just run it during development: `npm install`, then `npm start`.
 
 `installer/installer.nsi` is the script used to build the installer with makensis on Linux (it packs electron-builder's win-unpacked folder).
@@ -92,4 +105,4 @@ To just run it during development: `npm install`, then `npm start`.
 ## Not yet included
 - VNC, X11 forwarding, SSH tunneling (port forwarding)
 - Statistics graphs for packet capture
-- Code signing
+- A code signing certificate from a public authority (the current self-signed one is trusted only where it is installed)
