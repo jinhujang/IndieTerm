@@ -85,6 +85,14 @@ body { display: flex; flex-direction: column; }
 .webnav button { padding: 2px 8px; }
 .webnav .urlbar { flex: 1; min-width: 0; font-family: Consolas, monospace; font-size: 12px; }
 .weberr { padding: 14px 16px; background: #3a1f22; color: #ffb4b4; white-space: pre-wrap; font-size: 13px; }
+.websave { display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: #23364d; color: #e3ecf7; font-size: 13px; border-bottom: 1px solid #34506f; flex-wrap: wrap; }
+.websave.hidden { display: none; }
+.websave-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.weblogins { max-height: 420px; overflow: auto; }
+.weblogins table.list { width: 100%; border-collapse: collapse; font-size: 13px; }
+.weblogins table.list th, .weblogins table.list td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border, #333); }
+.weblogins table.list td:last-child { text-align: right; white-space: nowrap; }
+.weblogins h4 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
 .srv .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .srv .host { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
 .srv .live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }

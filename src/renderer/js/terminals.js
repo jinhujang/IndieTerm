@@ -318,14 +318,16 @@ class WebTab extends TermTab {
       btn('▶', tx('앞으로'), () => { if (this.webview.canGoForward()) this.webview.goForward(); }),
       btn('⟳', tx('새로 고침'), () => this.webview.reload()),
       this.urlInput,
+      btn('🔑', tx('저장된 로그인을 이 페이지에 넣기'), () => this.fillLogin()),
       btn('↗', tx('기본 브라우저로 열기'), () => window.api.openExternal(this.currentUrl || this.url).catch((e) => toast(e.message, 'error'))),
       btn('🔧', tx('개발자 도구'), () => { try { this.webview.isDevToolsOpened() ? this.webview.closeDevTools() : this.webview.openDevTools(); } catch { /* ignore */ } }));
     this.errBox = el('div.weberr.hidden');
+    this.saveBar = el('div.websave.hidden');
     this.webview = document.createElement('webview');
     this.webview.setAttribute('partition', 'persist:indieterm-web');
     this.webview.setAttribute('allowpopups', '');
     this.webview.setAttribute('src', 'about:blank');
-    this.body.append(this.nav, this.errBox, this.webview);
+    this.body.append(this.nav, this.saveBar, this.errBox, this.webview);
     this.attached = new Promise((resolve) => { this._resolveAttached = resolve; });
     this.webview.addEventListener('dom-ready', () => {
       if (!this.wcId) {
@@ -342,6 +344,35 @@ class WebTab extends TermTab {
       if (!e.isMainFrame || e.errorCode === -3) return;
       this._showError(tf`페이지를 열 수 없습니다: ${e.errorDescription || e.errorCode}\n${e.validatedURL || ''}`);
     });
+  }
+
+  async fillLogin() {
+    if (!this.wcId) return;
+    try {
+      const n = await window.api.web.fill(this.wcId);
+      if (n) toast(tx('저장된 로그인을 넣었습니다.'));
+      else toast(tx('이 사이트에 저장된 로그인이 없거나 로그인 칸을 찾지 못했습니다. 로그인하면 저장할지 묻습니다.'));
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  // Chrome처럼 "로그인 정보를 저장할까요?" 막대
+  showSavePrompt({ reqId, origin, username, update }) {
+    if (this._saveReq) window.api.web.answerSave(this._saveReq, 'dismiss');
+    this._saveReq = reqId;
+    const answer = (action) => {
+      if (this._saveReq !== reqId) return;
+      this._saveReq = null;
+      window.api.web.answerSave(reqId, action);
+      this.saveBar.classList.add('hidden');
+      if (action === 'save') toast(tx('로그인을 저장했습니다. 다음 접속 때 자동으로 넣습니다.'));
+    };
+    this.saveBar.innerHTML = '';
+    this.saveBar.append(
+      el('span.websave-text', { text: update ? tf`${origin}에 저장된 ${username || tx('(ID 없음)')}의 비밀번호를 바꿀까요?` : tf`${origin}의 로그인 정보(${username || tx('(ID 없음)')})를 저장할까요?` }),
+      el('button.primary', { text: update ? tx('바꾸기') : tx('저장'), on: { click: () => answer('save') } }),
+      update ? null : el('button', { text: tx('이 사이트는 저장 안 함'), on: { click: () => answer('never') } }),
+      el('button', { text: tx('닫기'), on: { click: () => answer('dismiss') } }));
+    this.saveBar.classList.remove('hidden');
   }
 
   _onNav(url) {
@@ -429,6 +460,10 @@ const Terminals = {
         error: retry ? tx('로그인에 실패했습니다. 다시 입력하세요.') : (realm ? tf`영역: ${realm}` : ''),
       });
       window.api.web.answerAuth(reqId, a);
+    });
+    window.api.on('web:savePrompt', (ev) => {
+      const t = this.byId(ev.tabId);
+      if (t && t.showSavePrompt) t.showSavePrompt(ev); else window.api.web.answerSave(ev.reqId, 'dismiss');
     });
     window.api.on('web:newWindow', ({ wcId, url }) => {
       const src = this.tabs.find((t) => t.wcId === wcId);

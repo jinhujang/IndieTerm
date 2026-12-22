@@ -555,6 +555,39 @@ const Dialogs = {
     } catch (e) { box.textContent = e.message; }
   },
 
+  // 웹 탭에 저장된 로그인 보기·지우기
+  async webLogins() {
+    let data;
+    try { data = await window.api.web.logins(); } catch (e) { toast(e.message, 'error'); return; }
+    const box = el('div.weblogins');
+    const fmt = (t) => (t ? new Date(t).toLocaleString() : '');
+    const paint = () => {
+      box.innerHTML = '';
+      if (!data.logins.length) box.append(el('div.muted', { text: tx('저장된 로그인이 없습니다. 웹 탭에서 로그인하면 저장할지 묻습니다.') }));
+      else {
+        box.append(el('table.list', null,
+          el('thead', null, el('tr', null, el('th', { text: tx('사이트') }), el('th', { text: 'ID' }), el('th', { text: tx('저장한 때') }), el('th'))),
+          el('tbody', null, ...data.logins.map((w) => el('tr', null,
+            el('td', { text: w.origin, dataset: { noI18n: '' } }), el('td', { text: w.username || tx('(ID 없음)'), dataset: { noI18n: '' } }), el('td.muted', { text: fmt(w.updatedAt) }),
+            el('td', null, el('button', { text: tx('삭제'), on: { click: async () => {
+              try { data = await window.api.web.deleteLogin(w.id); paint(); } catch (e) { toast(e.message, 'error'); }
+            } } })))))));
+      }
+      if (data.never.length) {
+        box.append(el('h4', { text: tx('저장 안 함으로 고른 사이트') }));
+        box.append(el('table.list', null, el('tbody', null, ...data.never.map((o) => el('tr', null,
+          el('td', { text: o, dataset: { noI18n: '' } }),
+          el('td', null, el('button', { text: tx('목록에서 빼기'), on: { click: async () => {
+            try { data = await window.api.web.removeNever(o); paint(); } catch (e) { toast(e.message, 'error'); }
+          } } })))))));
+      }
+    };
+    paint();
+    Modal.open({ title: tx('저장된 웹 로그인'), width: 640, body: el('div', null, box,
+      el('div.hint', { text: tx('비밀번호는 화면에 보여 주지 않습니다. 바꾸려면 웹 탭에서 새 비밀번호로 로그인하고 "바꾸기"를 누르세요.') })),
+    buttons: [{ label: tx('닫기'), primary: true }] });
+  },
+
   settings() {
     const s = { ...App.settings() };
     const fontSize = el('input', { type: 'number', min: 8, max: 32, value: s.fontSize });
@@ -571,6 +604,7 @@ const Dialogs = {
     const saveQuickHistory = cb(s.saveQuickHistory);
     const autoOpenSftp = cb(s.autoOpenSftp);
     const autoUpdate = cb(s.autoUpdate !== false);
+    const webSave = cb(s.webSavePasswords !== false);
     const updNote = el('span.muted.upd-note');
     const updBtn = el('button', { text: tx('지금 업데이트 확인'), on: { click: async () => {
       updBtn.disabled = true; updNote.textContent = tx('확인하는 중...');
@@ -623,6 +657,9 @@ const Dialogs = {
         field('', el('label', null, saveQuickHistory, tx(" 빠른 연결로 접속한 곳을 세션 목록 '빠른 연결 기록' 그룹에 저장"))),
         field('', el('label', null, cursorBlink, tx(' 커서 깜빡임'))),
         field('', el('label', null, autoOpenSftp, tx(' SSH 접속하면 왼쪽에 파일 탐색기 자동 열기'))),
+        field(tx('웹 로그인'), el('div.row', null, el('label', null, webSave, tx(' 웹 탭에서 로그인하면 저장할지 묻고, 다음에 자동으로 넣기')),
+          el('button', { text: tx('저장된 로그인…'), on: { click: () => Dialogs.webLogins() } })),
+          tx('비밀번호는 Windows 계정 암호화(DPAPI)로 저장해서 이 PC의 이 Windows 사용자만 풀 수 있습니다.')),
         field(tx('업데이트'), el('div.row', null, el('label', null, autoUpdate, tx(' 실행할 때 새 버전 자동 확인')), updBtn),
           el('div.hint', null, tf`GitHub 릴리스(${(App.info && App.info.updateRepo) || ''})에서 받습니다. `, updNote)),
         el('div.settings-ver', { style: { gridColumn: '1 / 3' }, dataset: { noI18n: '' }, text: `IndieTerm ${(App.info && App.info.version) || ''}` })),
@@ -634,7 +671,7 @@ const Dialogs = {
             cursorBlink: cursorBlink.checked, copyOnSelect: copyOnSelect.checked, ctrlVPaste: ctrlVPaste.checked,
             pasteConfirm: pasteConfirm.checked, pasteLineDelay: Math.max(0, Math.min(2000, Number(pasteLineDelay.value) || 0)),
             sessionLog: sessionLog.checked, sessionLogDir: logDir.value.trim(), saveQuickHistory: saveQuickHistory.checked,
-            autoOpenSftp: autoOpenSftp.checked, rightClick: rightClick.value, autoUpdate: autoUpdate.checked,
+            autoOpenSftp: autoOpenSftp.checked, rightClick: rightClick.value, autoUpdate: autoUpdate.checked, webSavePasswords: webSave.checked,
           });
           App.setData({ ...App.data, settings });
           return true;

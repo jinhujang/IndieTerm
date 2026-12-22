@@ -433,7 +433,7 @@
  "기본 브라우저로 열기": "Open in default browser",
  "개발자 도구": "Developer tools",
  "페이지를 열 수 없습니다: {0}\n{1}": "Could not open the page: {0}\n{1}",
- "웹 로그인": "Web login",
+ "웹 로그인": "Web logins",
  "로그인에 실패했습니다. 다시 입력하세요.": "Login failed. Please try again.",
  "영역: {0}": "Realm: {0}",
  "동시 입력 대상으로 체크된 접속 중 터미널이 없습니다.": "No connected terminal is checked for broadcast input.",
@@ -875,7 +875,28 @@
  "도움말 파일을 찾지 못했습니다.": "Couldn't find the help file.",
  "도움말 (F1)": "Help (F1)",
  "? 도움말": "? Help",
- "도움말": "Help"
+ "도움말": "Help",
+ "이 PC에서는 Windows 계정 암호화를 쓸 수 없어 로그인을 저장하지 않았습니다.": "Windows account encryption is not available on this PC, so the login was not saved.",
+ "웹 탭을 찾을 수 없습니다.": "Web tab not found.",
+ "저장된 로그인이 없습니다. 웹 탭에서 로그인하면 저장할지 묻습니다.": "No saved logins. When you log in on a web tab, you will be asked whether to save it.",
+ "사이트": "Site",
+ "저장한 때": "Saved",
+ "(ID 없음)": "(no ID)",
+ "저장 안 함으로 고른 사이트": "Sites set to never save",
+ "목록에서 빼기": "Remove from list",
+ "저장된 웹 로그인": "Saved web logins",
+ "비밀번호는 화면에 보여 주지 않습니다. 바꾸려면 웹 탭에서 새 비밀번호로 로그인하고 \"바꾸기\"를 누르세요.": "Passwords are never shown. To change one, log in on the web tab with the new password and click \"Update\".",
+ " 웹 탭에서 로그인하면 저장할지 묻고, 다음에 자동으로 넣기": " Offer to save logins on web tabs and fill them in next time",
+ "저장된 로그인…": "Saved logins…",
+ "비밀번호는 Windows 계정 암호화(DPAPI)로 저장해서 이 PC의 이 Windows 사용자만 풀 수 있습니다.": "Passwords are stored with Windows account encryption (DPAPI), so only this Windows user on this PC can read them.",
+ "저장된 로그인을 이 페이지에 넣기": "Fill the saved login into this page",
+ "저장된 로그인을 넣었습니다.": "Saved login filled in.",
+ "이 사이트에 저장된 로그인이 없거나 로그인 칸을 찾지 못했습니다. 로그인하면 저장할지 묻습니다.": "No saved login for this site, or no login fields found. When you log in, you will be asked whether to save it.",
+ "로그인을 저장했습니다. 다음 접속 때 자동으로 넣습니다.": "Login saved. It will be filled in next time.",
+ "{0}에 저장된 {1}의 비밀번호를 바꿀까요?": "Update the saved password for {1} on {0}?",
+ "{0}의 로그인 정보({1})를 저장할까요?": "Save the login ({1}) for {0}?",
+ "바꾸기": "Update",
+ "이 사이트는 저장 안 함": "Never for this site"
 };
   if (typeof module === 'object' && module.exports) module.exports = EN; else root.I18N_EN = EN;
 })(this);

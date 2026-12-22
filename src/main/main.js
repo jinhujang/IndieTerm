@@ -1,7 +1,7 @@
 'use strict';
 const i18n = require('../i18n');
 const { tx, tf } = i18n;
-const { app, BrowserWindow, ipcMain, dialog, clipboard, shell, nativeImage, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, shell, nativeImage, Menu, webContents } = require('electron');
 const { execFile } = require('child_process');
 const path = require('path');
 const os = require('os');
@@ -310,6 +310,26 @@ function registerIpc() {
   // 웹 탭
   handle('web:register', (e, wcId, info) => { webTabs.set(Number(wcId), { ...info, authTries: 0 }); return true; });
   ipcMain.on('web:unregister', (e, wcId) => webTabs.delete(Number(wcId)));
+  // 저장된 로그인을 지금 페이지의 로그인 칸에 넣기 (주소창 옆 열쇠 단추)
+  handle('web:fill', async (e, wcId) => {
+    const id = Number(wcId);
+    const contents = webContents.fromId(id);
+    if (!contents || contents.isDestroyed() || !webTabs.get(id)) throw new Error(tx('웹 탭을 찾을 수 없습니다.'));
+    return fillWebLogin(contents, { manual: true });
+  });
+  ipcMain.on('web:saveAnswer', (e, reqId, action) => {
+    const r = pendingSaves.get(reqId);
+    if (!r) return;
+    pendingSaves.delete(reqId);
+    clearTimeout(r.timer);
+    try {
+      if (action === 'save') store.saveWebLogin(r.origin, r.username, r.password);
+      else if (action === 'never') store.addWebNever(r.origin);
+    } catch (err) { dialog.showMessageBox(win, { type: 'error', message: err.message }); }
+  });
+  handle('weblogin:list', () => store.listWebLogins());
+  handle('weblogin:delete', (e, id) => { store.deleteWebLogin(String(id)); return store.listWebLogins(); });
+  handle('weblogin:unnever', (e, origin) => { store.removeWebNever(String(origin)); return store.listWebLogins(); });
   ipcMain.on('web:authAnswer', (e, reqId, answer) => {
     const r = pendingWebAuth.get(reqId);
     if (r) { pendingWebAuth.delete(reqId); r(answer); }
@@ -440,6 +460,9 @@ function relaunchAsAdmin(openShell) {
 const webTabs = new Map(); // webContentsId -> { tabId, host, ignoreCert, credentialId }
 const allowedCerts = new Set();
 const pendingWebAuth = new Map();
+const pendingSaves = new Map();
+const webNonces = new Map();
+let webSaveSeq = 0;
 let webAuthSeq = 0;
 
 function setupWebHandlers() {
@@ -451,6 +474,30 @@ function setupWebHandlers() {
     });
     contents.on('will-navigate', (ev, url) => { if (!/^(https?:|about:)/i.test(url)) ev.preventDefault(); });
     contents.on('destroyed', () => webTabs.delete(contents.id));
+    // Chrome처럼: 로그인하면 저장할지 묻고, 저장된 로그인은 다음에 열 때 ID·비밀번호 칸에 채운다(로그인 단추는 사용자가 누름).
+    const nonce = 'IndieTermSave:' + require('crypto').randomBytes(12).toString('hex') + ':';
+    webNonces.set(contents.id, nonce);
+    const onLoad = () => {
+      if (!webTabs.get(contents.id) || store.data.settings.webSavePasswords === false) return;
+      prepareWebFrames(contents, nonce).catch(() => { /* ignore */ });
+    };
+    contents.on('did-finish-load', onLoad);
+    contents.on('did-frame-finish-load', (ev, isMainFrame) => { if (!isMainFrame) onLoad(); });
+    contents.on('did-navigate-in-page', (ev, url, isMainFrame) => { if (isMainFrame) onLoad(); });
+    contents.on('did-stop-loading', () => checkPendingCapture(contents));
+    contents.on('console-message', (ev) => {
+      const message = ev && ev.message;
+      if (typeof message !== 'string' || !message.startsWith(nonce)) return;
+      onCapturedLogin(contents, ev && ev.frame, message.slice(nonce.length));
+    });
+    contents.on('did-navigate', (ev, url, code) => {
+      const info = webTabs.get(contents.id);
+      if (!info || !info.pendingBasic) return;
+      const pb = info.pendingBasic;
+      info.pendingBasic = null;
+      if (code !== 401 && Date.now() - pb.at < 120000) offerWebSave(contents, info, pb.origin, pb.username, pb.password);
+    });
+    contents.on('destroyed', () => { webNonces.delete(contents.id); });
   });
 
   app.on('certificate-error', async (event, contents, url, error, cert, callback) => {
@@ -478,9 +525,15 @@ function setupWebHandlers() {
     if (!info) return;
     event.preventDefault();
     info.authTries++;
-    if (info.credentialId && info.authTries === 1) {
-      const c = store.resolveCredential(info.credentialId);
-      if (c && c.username) { callback(c.username, c.password || ''); return; }
+    const origin = originOf(details && details.url);
+    if (info.authTries === 1) {
+      // 1) 이 사이트에 저장된 로그인 2) 세션에 고른 계정 세트
+      const saved = origin && store.data.settings.webSavePasswords !== false && !authInfo.isProxy ? store.webLoginsFor(origin)[0] : null;
+      if (saved && saved.username) { store.touchWebLogin(saved.id); callback(saved.username, saved.password); return; }
+      if (info.credentialId) {
+        const c = store.resolveCredential(info.credentialId);
+        if (c && c.username) { callback(c.username, c.password || ''); return; }
+      }
     }
     const reqId = ++webAuthSeq;
     pendingWebAuth.set(reqId, (answer) => {
@@ -490,11 +543,188 @@ function setupWebHandlers() {
       if (answer.credentialId) {
         const c = store.resolveCredential(answer.credentialId);
         if (c) { user = c.username; pass = c.password || ''; }
+      } else if (origin && user && !authInfo.isProxy) {
+        // 직접 입력한 기본 인증 로그인: 페이지가 열리면(401이 아니면) 저장할지 묻는다.
+        info.pendingBasic = { origin, username: user, password: pass, at: Date.now() };
       }
       callback(user, pass);
     });
     send('web:auth', { reqId, tabId: info.tabId, host: authInfo.host, port: authInfo.port, realm: authInfo.realm, retry: info.authTries > 1 });
   });
+}
+
+// 페이지 안에서 로그인 칸을 찾아 채우는 스크립트. 비밀번호는 JSON 문자열로만 넣고 로그에 남기지 않는다.
+function webFillScript(user, pass, manual) {
+  return `(() => {
+  const U = ${JSON.stringify(user || '')}, P = ${JSON.stringify(pass || '')}, MANUAL = ${manual ? 'true' : 'false'};
+  if (!MANUAL && window.__indietermFilled) return 'done';
+  const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' && !e.disabled && !e.readOnly; };
+  const setVal = (e, v) => {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    e.focus();
+    d.set.call(e, v);
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const userTypes = ['', 'text', 'email', 'tel', 'number'];
+  const fill = () => {
+    const pw = [...document.querySelectorAll('input[type=password i]')].filter(vis);
+    let u = null;
+    const texts = [...document.querySelectorAll('input')].filter((e) => vis(e) && userTypes.includes((e.getAttribute('type') || '').toLowerCase()));
+    const hint = (e) => /user|login|id|name|mail|account|계정|아이디/i.test([e.name, e.id, e.autocomplete, e.placeholder].join(' '));
+    if (pw.length) {
+      const p = pw[0];
+      if (!MANUAL && p.value) return 'typed';
+      const scope = p.form ? [...p.form.elements] : null;
+      for (const e of texts) if ((e.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) && (!scope || scope.includes(e))) u = e;
+      if (!u) u = texts.find(hint) || null;
+      if (u && U && (MANUAL || !u.value)) setVal(u, U);
+      if (P) setVal(p, P);
+      try { p.focus(); } catch (e) { /* ignore */ }
+      return 'filled';
+    }
+    // 아이디를 먼저 묻고 다음 화면에서 비밀번호를 묻는 로그인
+    if (MANUAL || !texts.some((e) => e.value)) {
+      const only = texts.filter(hint);
+      if (only.length === 1 && U) { setVal(only[0], U); return 'user'; }
+    }
+    return '';
+  };
+  const r = fill();
+  if (r === 'filled' || r === 'typed') { window.__indietermFilled = true; return r; }
+  if (MANUAL || window.__indietermWatching) return r;
+  window.__indietermWatching = true;
+  const obs = new MutationObserver(() => {
+    const x = fill();
+    if (x === 'filled' || x === 'typed') { window.__indietermFilled = true; obs.disconnect(); }
+  });
+  obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+  setTimeout(() => obs.disconnect(), 20000);
+  return r || 'waiting';
+})()`;
+}
+
+function originOf(url) {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.origin : '';
+  } catch { return ''; }
+}
+
+function webFrames(contents) {
+  try { return contents.mainFrame ? contents.mainFrame.framesInSubtree : []; } catch { return []; }
+}
+
+// 로그인할 때 입력한 ID·비밀번호를 잡아 이 창(main)으로 넘기는 스크립트. 콘솔 메시지에 탭마다 다른 표시를 붙인다.
+function webCaptureScript(nonce) {
+  return `(() => {
+  if (window.__indietermCap) return;
+  window.__indietermCap = true;
+  const N = ${JSON.stringify(nonce)};
+  const out = console.debug.bind(console);
+  const vis = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  const userTypes = ['', 'text', 'email', 'tel', 'number'];
+  const hint = (e) => /user|login|id|name|mail|account|계정|아이디/i.test([e.name, e.id, e.autocomplete, e.placeholder].join(' '));
+  let last = '';
+  const grab = () => {
+    const pw = [...document.querySelectorAll('input[type=password i]')].filter((e) => vis(e) && e.value);
+    if (pw.length !== 1) return; // 비밀번호 바꾸기처럼 칸이 여러 개면 묻지 않는다
+    const p = pw[0];
+    if (String(p.autocomplete || '').toLowerCase() === 'new-password') return;
+    const texts = [...document.querySelectorAll('input')].filter((e) => vis(e) && e.value && userTypes.includes((e.getAttribute('type') || '').toLowerCase()));
+    const scope = p.form ? [...p.form.elements] : null;
+    let u = null;
+    for (const e of texts) if ((e.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) && (!scope || scope.includes(e))) u = e;
+    if (!u) u = texts.find(hint) || null;
+    const key = (u ? u.value : '') + '\\n' + p.value;
+    if (key === last) return;
+    last = key;
+    out(N + JSON.stringify({ o: location.origin, u: u ? u.value : '', p: p.value }));
+  };
+  document.addEventListener('submit', grab, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') grab(); }, true);
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('button, input[type=submit i], input[type=button i], input[type=image i], a, [role=button]');
+    if (b) grab();
+  }, true);
+})()`;
+}
+
+const HAS_LOGIN_FORM = `(() => [...document.querySelectorAll('input[type=password i]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }))()`;
+
+// 페이지가 열릴 때: 입력 잡기 스크립트를 넣고, 저장된 로그인이 있으면 채운다.
+async function prepareWebFrames(contents, nonce) {
+  const cap = webCaptureScript(nonce);
+  for (const f of webFrames(contents)) {
+    if (!originOf(f.url)) continue;
+    try { await f.executeJavaScript(cap); } catch { /* ignore */ }
+  }
+  await fillWebLogin(contents, { manual: false });
+}
+
+// 자동: 프레임마다 그 사이트(origin)에 저장된 로그인을 넣는다. 수동(열쇠 단추): 이미 채워진 칸도 다시 넣는다.
+async function fillWebLogin(contents, { manual }) {
+  let filled = 0;
+  for (const f of webFrames(contents)) {
+    const origin = originOf(f.url);
+    if (!origin) continue;
+    const saved = store.webLoginsFor(origin)[0];
+    if (!saved) continue;
+    try {
+      const r = await f.executeJavaScript(webFillScript(saved.username, saved.password, manual));
+      if (r === 'filled' || r === 'user') { filled++; store.touchWebLogin(saved.id); }
+    } catch { /* ignore */ }
+  }
+  return filled;
+}
+
+// 페이지 안 스크립트가 잡은 로그인. 로그인 화면이 사라지면(성공으로 보고) 저장할지 묻는다.
+function onCapturedLogin(contents, frame, json) {
+  const info = webTabs.get(contents.id);
+  if (!info || store.data.settings.webSavePasswords === false) return;
+  let d;
+  try { d = JSON.parse(json); } catch { return; }
+  const origin = originOf(frame && frame.url ? frame.url : contents.getURL());
+  if (!origin || d.o !== origin || typeof d.p !== 'string' || !d.p) return;
+  const state = store.webLoginState(origin, String(d.u || ''), d.p);
+  if (state === 'never' || state === 'same') return;
+  info.pendingCapture = { origin, username: String(d.u || '').slice(0, 256), password: d.p.slice(0, 1024), at: Date.now(), checks: 0 };
+  setTimeout(() => checkPendingCapture(contents), 2500);
+}
+
+async function checkPendingCapture(contents) {
+  if (!contents || contents.isDestroyed()) return;
+  const info = webTabs.get(contents.id);
+  const pc = info && info.pendingCapture;
+  if (!pc || pc.busy) return;
+  if (Date.now() - pc.at > 60000) { info.pendingCapture = null; return; }
+  pc.busy = true;
+  let stillLogin = false;
+  for (const f of webFrames(contents)) {
+    if (originOf(f.url) !== pc.origin) continue;
+    try { if (await f.executeJavaScript(HAS_LOGIN_FORM)) stillLogin = true; } catch { /* ignore */ }
+  }
+  pc.busy = false;
+  if (info.pendingCapture !== pc) return;
+  if (!stillLogin) {
+    info.pendingCapture = null;
+    offerWebSave(contents, info, pc.origin, pc.username, pc.password);
+    return;
+  }
+  // 로그인 화면이 그대로면(실패했거나 아직 넘어가는 중) 몇 번 더 보고 그만둔다.
+  pc.checks++;
+  if (pc.checks < 4) setTimeout(() => checkPendingCapture(contents), 2000);
+  else info.pendingCapture = null;
+}
+
+function offerWebSave(contents, info, origin, username, password) {
+  if (store.data.settings.webSavePasswords === false || !store.encryptionAvailable()) return;
+  const state = store.webLoginState(origin, username, password);
+  if (state === 'never' || state === 'same') return;
+  const reqId = ++webSaveSeq;
+  const timer = setTimeout(() => pendingSaves.delete(reqId), 10 * 60 * 1000);
+  pendingSaves.set(reqId, { origin, username, password, timer });
+  send('web:savePrompt', { reqId, tabId: info.tabId, origin, username, update: state === 'update' });
 }
 
 let xferSeq = 0;

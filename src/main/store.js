@@ -21,6 +21,7 @@ const DEFAULT_SETTINGS = {
   sessionLogDir: '', // 비어 있으면 문서\IndieTerm\logs
   saveQuickHistory: true, // 빠른 연결 기록을 세션 목록에 저장
   autoOpenSftp: true,
+  webSavePasswords: true, // 웹 탭: 로그인 저장 제안과 자동 입력 (Chrome처럼)
   language: 'auto', // 'auto' | 'ko' | 'en' (auto: 설치할 때 고른 언어, 없으면 Windows 언어)
   autoUpdate: true, // 실행할 때 GitHub 릴리스에서 새 버전 확인
   updateLastCheck: 0,
@@ -106,7 +107,7 @@ class Store {
   }
 
   _empty() {
-    return { version: 1, groups: [], servers: [], credentials: [], knownHosts: {}, settings: { ...DEFAULT_SETTINGS } };
+    return { version: 1, groups: [], servers: [], credentials: [], knownHosts: {}, webLogins: [], webNever: [], settings: { ...DEFAULT_SETTINGS } };
   }
 
   _load() {
@@ -119,6 +120,8 @@ class Store {
       d.servers = Array.isArray(d.servers) ? d.servers : [];
       d.credentials = Array.isArray(d.credentials) ? d.credentials : [];
       d.knownHosts = d.knownHosts || {};
+      d.webLogins = Array.isArray(d.webLogins) ? d.webLogins : [];
+      d.webNever = Array.isArray(d.webNever) ? d.webNever : [];
       return d;
     } catch (e) {
       return this._empty();
@@ -472,6 +475,65 @@ class Store {
       keyPath: c.keyPath,
       passphrase: this.decrypt(c.passphrase),
     };
+  }
+
+  // ---------- 웹 로그인 저장 (Chrome처럼, 비밀번호는 Windows 계정 암호화) ----------
+  webLoginsFor(origin) {
+    return this.data.webLogins
+      .filter((w) => w.origin === origin)
+      .sort((a, b) => (b.usedAt || b.updatedAt || 0) - (a.usedAt || a.updatedAt || 0))
+      .map((w) => ({ id: w.id, username: w.username || '', password: this.decrypt(w.password) }));
+  }
+
+  webLoginState(origin, username, password) {
+    if (this.data.webNever.includes(origin)) return 'never';
+    const cur = this.data.webLogins.find((w) => w.origin === origin && (w.username || '') === (username || ''));
+    if (!cur) return 'new';
+    return this.decrypt(cur.password) === password ? 'same' : 'update';
+  }
+
+  saveWebLogin(origin, username, password) {
+    if (!this.encryptionAvailable()) throw new Error(tx('이 PC에서는 Windows 계정 암호화를 쓸 수 없어 로그인을 저장하지 않았습니다.'));
+    const now = Date.now();
+    let cur = this.data.webLogins.find((w) => w.origin === origin && (w.username || '') === (username || ''));
+    if (!cur) {
+      cur = { id: newId('web'), origin, username: username || '', createdAt: now };
+      this.data.webLogins.push(cur);
+    }
+    cur.password = this.encrypt(password);
+    cur.updatedAt = now;
+    cur.usedAt = now;
+    this.save();
+    return cur.id;
+  }
+
+  touchWebLogin(id) {
+    const cur = this.data.webLogins.find((w) => w.id === id);
+    if (cur) { cur.usedAt = Date.now(); this.save(); }
+  }
+
+  listWebLogins() {
+    return {
+      logins: this.data.webLogins
+        .map((w) => ({ id: w.id, origin: w.origin, username: w.username || '', updatedAt: w.updatedAt || 0 }))
+        .sort((a, b) => a.origin.localeCompare(b.origin) || a.username.localeCompare(b.username)),
+      never: [...this.data.webNever].sort(),
+    };
+  }
+
+  deleteWebLogin(id) {
+    this.data.webLogins = this.data.webLogins.filter((w) => w.id !== id);
+    this.save();
+  }
+
+  addWebNever(origin) {
+    if (!this.data.webNever.includes(origin)) this.data.webNever.push(origin);
+    this.save();
+  }
+
+  removeWebNever(origin) {
+    this.data.webNever = this.data.webNever.filter((o) => o !== origin);
+    this.save();
   }
 
   // ---------- 호스트 키 ----------
