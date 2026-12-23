@@ -71,13 +71,17 @@ body { display: flex; flex-direction: column; }
 .grp.drop-target > .grp-head, .grp-head.drop-target { background: var(--sel); outline: 1px dashed var(--accent); }
 .grp.collapsed .grp-items { display: none; }
 .srv { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 24px; cursor: pointer; }
+.srv .proto { font-size: 10px; font-weight: 700; letter-spacing: .3px; min-width: 30px; text-align: center; padding: 0 4px; border-radius: 3px; flex: none; background: #1f9d55; color: #fff; }
+/* 프로토콜마다 색이 확실히 다르게: SSH 초록, 텔넷 노랑, RDP 파랑, 웹 보라, FTP 하늘, 시리얼 주황 */
+.srv .proto.p-ssh { background: #1f9d55; color: #fff; }
+.srv .proto.p-telnet { background: #f2c230; color: #1b1b1b; }
+.srv .proto.p-rdp { background: #2f6fde; color: #fff; }
+.srv .proto.p-http, .srv .proto.p-https { background: #9b4dca; color: #fff; }
+.srv .proto.p-ftp, .srv .proto.p-ftps { background: #19b5c9; color: #10282c; }
+.srv .proto.p-serial { background: #f06a26; color: #fff; }
+.srv .proto.p-local { background: #6c757d; color: #fff; }
 .srv:hover { background: var(--bg3); }
 .srv.selected { background: var(--sel); }
-.srv .proto { font-size: 10px; padding: 0 4px; border-radius: 3px; background: #2d5a3f; color: #b6f0cd; }
-.srv .proto.telnet, .srv .proto.p-telnet { background: #5a4a2d; color: #f0deb6; }
-.srv .proto.p-rdp { background: #2d4a6a; color: #b6d8ff; }
-.srv .proto.p-http, .srv .proto.p-https { background: #4a2d6a; color: #e0c6ff; }
-.srv .proto.p-ftp, .srv .proto.p-ftps { background: #2d5a5a; color: #b6f0f0; }
 .pane.noterm .pane-head .bc { display: none; }
 .pane-body.web-body { display: flex; flex-direction: column; padding: 0; background: #fff; }
 .web-body webview { flex: 1; width: 100%; border: 0; background: #fff; }
@@ -211,6 +215,8 @@ table.grid tr.sel td { background: var(--sel); }
 .scan-status { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; color: var(--muted); }
 .link-btn { border: none; background: transparent; color: var(--accent); padding: 0 4px; }
 .cred-list { min-height: 180px; }
+.cred-list th.chk, .cred-list td.chk { width: 26px; text-align: center; }
+.cred-pickinfo { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
 #ctx-menu { position: fixed; z-index: 200; background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 0; min-width: 170px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 #ctx-menu .mi { padding: 5px 14px; cursor: pointer; display: flex; gap: 14px; }
@@ -248,7 +254,6 @@ table.grid tr.sel td { background: var(--sel); }
 .tools-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #4cc26a; margin-left: 5px; vertical-align: middle; }
 .tools-dot.hidden { display: none; }
 .grp-head .gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.srv .proto.p-serial { background: #6a3d2d; color: #ffd2bf; }
 .srv .credmark { font-size: 10px; opacity: .7; flex: none; }
 
 /* ---------- 빠른 접속: 계정 세트 ---------- */
@@ -360,7 +365,7 @@ table.grid tr.sel td { background: var(--sel); }
 .settings-ver { margin-top: 10px; color: var(--muted); font-size: 12px; text-align: right; }
 
 /* 도움말 (README) */
-.md-help { user-select: text; line-height: 1.6; font-size: 13px; max-height: calc(90vh - 130px); }
+.md-help { user-select: text; line-height: 1.6; font-size: 13px; max-height: calc(90vh - 170px); overflow: auto; }
 .md-help h2 { font-size: 20px; margin: 4px 0 10px; border: none; padding: 0; }
 .md-help h3 { font-size: 15px; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 .md-help h4, .md-help h5 { font-size: 13px; margin: 12px 0 4px; }
@@ -374,3 +379,17 @@ table.grid tr.sel td { background: var(--sel); }
 .md-help th, .md-help td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
 .md-help th { background: var(--bg3); }
 .md-help a, .modal .foot a { color: #9fc3ff; }
+
+/* Claude 연결 (MCP) */
+#claude-badge { margin-left: 12px; padding: 0 8px; border-radius: 9px; background: #3b2a5c; color: #e6d6ff; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.mcp-approve .mcp-who { font-weight: 600; margin-bottom: 6px; }
+.mcp-approve .mcp-target { color: var(--muted); margin-bottom: 8px; }
+.mcp-approve .mcp-cmd { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font-family: Consolas, 'D2Coding', monospace; font-size: 13px; white-space: pre-wrap; word-break: break-all; max-height: 240px; overflow: auto; margin: 0 0 8px; user-select: text; }
+.mcp-approve .mcp-danger { background: #5a1d1d; color: #ffc9c9; border: 1px solid #b33; border-radius: 4px; padding: 6px 10px; margin-bottom: 8px; font-weight: 600; }
+.mcp-approve .mcp-count { color: var(--muted); font-size: 12px; }
+.mcp-setup pre { background: var(--bg3); border: 1px solid var(--line); border-radius: 4px; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 4px 0; user-select: text; }
+.mcp-setup h3 { font-size: 13px; margin: 14px 0 4px; }
+.mcp-setup .row { gap: 6px; }
+.mcp-setup .mcp-status { padding: 6px 10px; border-radius: 4px; background: var(--bg3); }
+.help-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.help-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }

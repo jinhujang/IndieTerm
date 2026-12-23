@@ -24,6 +24,7 @@ const DEFAULT_SETTINGS = {
   webSavePasswords: true, // 웹 탭: 로그인 저장 제안과 자동 입력 (Chrome처럼)
   language: 'auto', // 'auto' | 'ko' | 'en' (auto: 설치할 때 고른 언어, 없으면 Windows 언어)
   autoUpdate: true, // 실행할 때 GitHub 릴리스에서 새 버전 확인
+  mcpEnabled: false, // Claude 연결(로컬 MCP 서버). 기본은 꺼짐
   updateLastCheck: 0,
   updateSkip: '', // '이 버전 건너뛰기'로 고른 버전
   sidebarWidth: 280,
@@ -175,7 +176,8 @@ class Store {
   snapshot() {
     return {
       groups: this.data.groups,
-      servers: this.data.servers,
+      // 세션에만 저장된 비밀번호(secret)는 화면에 넘기지 않고 있다는 표시만 한다.
+      servers: this.data.servers.map(({ secret, ...rest }) => ({ ...rest, hasPassword: !!secret })),
       credentials: this.data.credentials.map((c) => this.publicCredential(c)),
       settings: this.data.settings,
       encryption: this.encryptionAvailable(),
@@ -320,10 +322,12 @@ class Store {
       const cur = this.data.servers.find((x) => x.id === s.id);
       if (!cur) throw new Error(tx('서버를 찾을 수 없습니다.'));
       Object.assign(cur, clean);
+      if (s.clearPassword) delete cur.secret;
       this.save();
       return cur;
     }
     const created = { id: newId('srv'), ...clean };
+    if (s.password) created.secret = this.encrypt(s.password);
     this.data.servers.push(created);
     this.save();
     return created;
@@ -387,6 +391,26 @@ class Store {
   deleteServer(id) {
     this.data.servers = this.data.servers.filter((s) => s.id !== id);
     this.save();
+  }
+
+  // 계정 세트 없이 이 세션에만 둔 비밀번호 (CSV 가져오기에서 계정 세트 이름이 빈 줄)
+  serverPassword(id) {
+    const s = this.data.servers.find((x) => x.id === id);
+    return s && s.secret ? this.decrypt(s.secret) : '';
+  }
+
+  clearServerPassword(id) {
+    const s = this.data.servers.find((x) => x.id === id);
+    if (s && s.secret) { delete s.secret; this.save(); }
+  }
+
+  deleteCredentials(ids) {
+    const set = new Set(ids || []);
+    const before = this.data.credentials.length;
+    this.data.credentials = this.data.credentials.filter((c) => !set.has(c.id));
+    for (const s of this.data.servers) if (set.has(s.credentialId)) s.credentialId = '';
+    this.save();
+    return before - this.data.credentials.length;
   }
 
   deleteServers(ids) {

@@ -1,5 +1,5 @@
 'use strict';
-/* global el, $, App, Dialogs, Sessions, Terminals, Sftp, Tools, toast, parseQuick, ContextMenu, isWebProto, defaultPort */
+/* global el, $, App, Dialogs, Sessions, Terminals, Sftp, Tools, Claude, toast, parseQuick, ContextMenu, isWebProto, defaultPort */
 
 async function boot() {
   await App.reload();
@@ -10,6 +10,7 @@ async function boot() {
   Sessions.init();
   Terminals.init();
   Sftp.init();
+  Claude.init();
 
   // 사이드바 너비
   const sidebar = $('#sidebar');

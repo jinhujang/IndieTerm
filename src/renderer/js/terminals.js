@@ -216,6 +216,8 @@ class TermTab {
     const needsLogin = this.protocol === 'ssh' || this.protocol === 'ftp' || this.protocol === 'ftps';
     let auth = this.protocol === 'serial' ? null : this.auth;
     if (!auth && srv && srv.credentialId && App.cred(srv.credentialId) && this.protocol !== 'serial') auth = { credentialId: srv.credentialId };
+    // 세션에만 저장된 비밀번호가 있으면 로그인 창 없이 접속한다 (비밀번호는 메인 프로세스가 넣음)
+    if (!auth && srv && srv.hasPassword && srv.username && this.protocol !== 'serial') auth = { username: srv.username };
     if (!auth && needsLogin && !(this.protocol !== 'ssh' && /^anonymous$/i.test(this.username))) {
       auth = await Dialogs.login({ host: this.host, port: this.port, protocol: this.protocol, username: this.username, serverId: this.serverId });
       if (!auth) { this.setStatus('closed', tx('접속을 취소했습니다.')); return; }
@@ -231,7 +233,7 @@ class TermTab {
     try {
       r = await window.api.conn.open({
         id: this.id, protocol: this.protocol, host: this.host, port: this.port, options: this.options, shell: this.shell,
-        label: srv ? srv.name : this.title,
+        label: srv ? srv.name : this.title, serverId: this.serverId || '',
         cols: this.term.cols, rows: this.term.rows, ...(auth || {}),
       });
     } catch (e) {
@@ -414,6 +416,7 @@ class WebTab extends TermTab {
     await this.attached;
     await window.api.web.register(this.wcId, {
       tabId: this.id, host: this.host, ignoreCert: !!(this.options && this.options.ignoreCert), credentialId: this.credentialId || '',
+      serverId: this.serverId || '',
     });
     this.navigate(this.url);
   }

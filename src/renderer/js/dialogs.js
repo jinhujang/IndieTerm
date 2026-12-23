@@ -324,6 +324,8 @@ const Dialogs = {
       const note = el('input', { value: s.note || '', placeholder: tx('선택 사항') });
       credRow.push(...field(tx('계정 세트'), el('div.row', null, cred, newCred, manageCred), credHint));
       userRow.push(...field(tx('사용자명'), username, tx('계정 세트를 고르지 않았을 때 로그인 창에 미리 채워집니다.')));
+      const clearOwnPw = el('input', { type: 'checkbox' });
+      if (s.id && s.hasPassword) userRow.push(...field('', el('label', null, clearOwnPw, tx(' 이 세션에만 저장된 비밀번호 지우기')), tx('CSV로 가져올 때 계정 세트 없이 들어온 비밀번호입니다. 계정 세트를 고르면 세트가 먼저 쓰입니다.')));
       renderOptions();
       let saved = null;
       Modal.open({
@@ -345,7 +347,7 @@ const Dialogs = {
             const r = await window.api.store.saveServer({
               id: s.id, name: name.value, groupId: group.value === '__new' ? '' : group.value, protocol: proto.value,
               host: host.value, port: isSerial ? 0 : Number(port.value), credentialId: isSerial ? '' : cred.value, username: isSerial ? '' : username.value, note: note.value,
-              options: collectOptions(),
+              options: collectOptions(), clearPassword: clearOwnPw.checked,
             });
             App.setData(r.snapshot);
             saved = r.saved;
@@ -404,48 +406,144 @@ const Dialogs = {
     });
   },
 
+  // ---------- Claude 연결 (MCP) 방법 ----------
+  async claudeConnect() {
+    let info = await window.api.mcp.state();
+    const status = el('div.mcp-status');
+    const toggle = el('button');
+    const paint = () => {
+      status.textContent = info.running
+        ? (info.client ? tf`켜짐: ${info.client}이(가) 연결되어 있습니다. (요청 ${info.calls || 0}번)` : tx('켜짐: Claude가 연결되기를 기다리는 중입니다.'))
+        : (info.error ? tf`꺼짐: ${info.error}` : tx('꺼짐: 켜야 Claude가 IndieTerm을 쓸 수 있습니다.'));
+      toggle.textContent = info.running ? tx('끄기') : tx('켜기');
+      toggle.classList.toggle('primary', !info.running);
+    };
+    toggle.addEventListener('click', async () => {
+      toggle.disabled = true;
+      try {
+        const settings = await window.api.store.saveSettings({ mcpEnabled: !info.running });
+        App.setData({ ...App.data, settings });
+      } catch (e) { toast(e.message, 'error'); }
+      info = await window.api.mcp.state();
+      toggle.disabled = false;
+      paint();
+    });
+    const prevHook = Claude.onChange;
+    Claude.onChange = async () => { info = await window.api.mcp.state(); paint(); };
+    paint();
+    const copyBtn = (text) => el('button', { text: tx('복사'), on: { click: async () => { await window.api.clip.write(text); toast(tx('복사했습니다.')); } } });
+    const addBtn = el('button.primary', { text: tx('Claude 데스크톱 앱 설정에 추가'), on: { click: async () => {
+      addBtn.disabled = true;
+      try {
+        const done = await window.api.mcp.addToClaudeDesktop();
+        const lines = done.map((d) => d.file + (d.backup ? '\n  ' + tf`백업: ${d.backup}` : '')).join('\n');
+        await Dialogs.confirm(tx('Claude 데스크톱 앱 설정에 추가했습니다'), tf`아래 파일에 IndieTerm을 넣었습니다.\n${lines}\n\nClaude 데스크톱 앱을 완전히 끄고(작업 표시줄 트레이에서 종료) 다시 켜면 도구 목록에 IndieTerm이 보입니다.`, { okLabel: tx('확인') });
+      } catch (e) { toast(e.message, 'error'); }
+      addBtn.disabled = false;
+    } } });
+    const body = el('div.mcp-setup', null,
+      el('div.row', null, status, toggle),
+      el('div.hint', { text: tx('Claude 데스크톱 앱이나 Claude Code에서 "IndieTerm 세션 목록 보여 줘", "스위치1에 접속해서 show version 실행해 줘"처럼 말하면 됩니다. Claude 구독으로 쓰며 API 키는 필요 없습니다.') }),
+      el('h3', { text: tx('1. Claude 데스크톱 앱') }),
+      el('div.hint', { text: tx('아래 단추를 누르면 Claude 데스크톱 앱 설정 파일(claude_desktop_config.json)에 IndieTerm을 넣습니다. 원래 파일은 먼저 백업합니다. 직접 넣으려면 아래 내용을 설정 → 개발자 → 설정 편집에서 mcpServers 안에 넣으세요.') }),
+      el('div.row', null, addBtn, copyBtn(info.desktopJson)),
+      el('pre', { text: info.desktopJson, dataset: { noI18n: '' } }),
+      el('h3', { text: tx('2. Claude Code') }),
+      el('div.hint', { text: tx('명령 프롬프트나 PowerShell에서 아래 명령을 한 번 실행하세요.') }),
+      el('div.row', null, copyBtn(info.codeCommand)),
+      el('pre', { text: info.codeCommand, dataset: { noI18n: '' } }),
+      el('h3', { text: tx('안전') }),
+      el('div.hint', { text: tx('IndieTerm이 켜져 있고 이 기능이 켜져 있을 때만 연결됩니다. 접속, 명령 실행, 키 입력은 매번 IndieTerm 창에서 허용해야 하고, 재부팅·삭제 같은 위험한 명령은 빨갛게 표시됩니다. 비밀번호는 Claude에 넘기지 않습니다.') }),
+      info.bridgeExists ? null : el('div.warnbox', { text: tf`연결 도우미 파일이 없습니다: ${info.bridge}` }));
+    return new Promise((resolve) => {
+      Modal.open({
+        title: tx('Claude 연결 (MCP)'), width: 680, body,
+        buttons: [{ label: tx('닫기'), primary: true }],
+        onClose: () => { Claude.onChange = prevHook; resolve(); },
+      });
+    });
+  },
+
   // ---------- 계정 세트 목록 ----------
   credentials() {
     return new Promise((resolveList) => {
     const wrap = el('div.tbl-wrap.cred-list');
-    let selected = null;
+    const picked = new Set(); // 고른 세트 (체크 칸, Ctrl·Shift 누르고 클릭)
+    let anchor = null;
+    const ids = () => App.data.credentials.map((c) => c.id);
+    const info = el('div.cred-pickinfo');
     const render = () => {
+      for (const id of [...picked]) if (!App.cred(id)) picked.delete(id);
       wrap.innerHTML = '';
       const tbl = el('table.grid');
-      tbl.append(el('tr', null, el('th', { text: tx('세트 이름') }), el('th', { text: 'ID' }), el('th', { text: tx('비밀번호') }), el('th', { text: tx('키 파일') }), el('th', { text: tx('쓰는 세션') })));
+      const all = el('input', { type: 'checkbox', title: tx('모두 고르기') });
+      all.checked = App.data.credentials.length > 0 && picked.size === App.data.credentials.length;
+      all.indeterminate = picked.size > 0 && !all.checked;
+      all.addEventListener('change', () => { if (all.checked) ids().forEach((id) => picked.add(id)); else picked.clear(); render(); });
+      tbl.append(el('tr', null, el('th.chk', null, all), el('th', { text: tx('세트 이름') }), el('th', { text: 'ID' }), el('th', { text: tx('비밀번호') }), el('th', { text: tx('키 파일') }), el('th', { text: tx('쓰는 세션') })));
       for (const c of App.data.credentials) {
         const used = App.data.servers.filter((s) => s.credentialId === c.id).length;
+        const box = el('input', { type: 'checkbox' });
+        box.checked = picked.has(c.id);
+        box.addEventListener('click', (e) => { e.stopPropagation(); if (box.checked) picked.add(c.id); else picked.delete(c.id); anchor = c.id; render(); });
         const tr = el('tr', { on: {
-          click: () => { selected = c.id; render(); },
+          click: (e) => {
+            if (e.shiftKey && anchor) {
+              const list = ids(); const i = list.indexOf(anchor); const j = list.indexOf(c.id);
+              if (!e.ctrlKey && !e.metaKey) picked.clear();
+              list.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((id) => picked.add(id));
+            } else if (e.ctrlKey || e.metaKey) {
+              if (picked.has(c.id)) picked.delete(c.id); else picked.add(c.id);
+              anchor = c.id;
+            } else {
+              picked.clear(); picked.add(c.id); anchor = c.id;
+            }
+            render();
+          },
           dblclick: async () => { await Dialogs.credentialEdit(c); render(); },
         } },
+        el('td.chk', null, box),
         el('td', { text: c.name }), el('td', { text: c.username }), el('td', { text: c.hasPassword ? tx('저장됨') : '-' }),
         el('td', { text: c.keyPath ? c.keyPath.split(/[\\/]/).pop() : '-' }), el('td', { text: used ? tf`${used}개` : '-' }));
-        if (c.id === selected) tr.classList.add('sel');
+        if (picked.has(c.id)) tr.classList.add('sel');
         tbl.append(tr);
       }
-      if (!App.data.credentials.length) tbl.append(el('tr', null, el('td', { colSpan: 5, text: tx('저장된 계정 세트가 없습니다. "추가"를 눌러 ID와 비밀번호를 세트로 저장하세요.'), style: { color: 'var(--muted)', padding: '20px' } })));
+      if (!App.data.credentials.length) tbl.append(el('tr', null, el('td', { colSpan: 6, text: tx('저장된 계정 세트가 없습니다. "추가"를 눌러 ID와 비밀번호를 세트로 저장하세요.'), style: { color: 'var(--muted)', padding: '20px' } })));
       wrap.append(tbl);
+      info.textContent = picked.size ? tf`${picked.size}개 고름` : tx('Ctrl 또는 Shift를 누르고 클릭하면 여러 개를 고를 수 있습니다.');
     };
     render();
     Modal.open({
       title: tx('계정 세트 (ID·비밀번호 목록)'),
-      width: 680,
-      body: wrap,
+      width: 720,
+      body: el('div', null, wrap, info),
       footLeft: App.data.encryption ? tx('🔒 DPAPI로 암호화되어 저장됨') : tx('⚠ 운영체제 암호화 사용 불가'),
       buttons: [
         { label: tx('추가'), action: async () => { await Dialogs.credentialEdit(null); render(); return false; } },
         { label: tx('편집'), action: async () => {
-          const c = App.cred(selected);
+          if (picked.size !== 1) { toast(tx('편집할 항목을 하나만 고르세요.')); return false; }
+          const c = App.cred([...picked][0]);
           if (!c) { toast(tx('편집할 항목을 고르세요.')); return false; }
           await Dialogs.credentialEdit(c); render(); return false;
         } },
         { label: tx('삭제'), danger: true, action: async () => {
-          const c = App.cred(selected);
-          if (!c) { toast(tx('삭제할 항목을 고르세요.')); return false; }
-          if (await Dialogs.confirm(tx('계정 세트 삭제'), tf`"${c.name}" 을(를) 삭제할까요?\n이 세트를 쓰던 세션은 접속할 때 다시 묻습니다.`, { okLabel: tx('삭제'), danger: true })) {
-            App.setData(await window.api.store.deleteCredential(c.id));
-            selected = null; render();
+          const list = App.data.credentials.filter((c) => picked.has(c.id));
+          if (!list.length) { toast(tx('삭제할 항목을 고르세요.')); return false; }
+          const set = new Set(list.map((c) => c.id));
+          const users = App.data.servers.filter((s) => set.has(s.credentialId));
+          const names = list.slice(0, 8).map((c) => '· ' + c.name).join('\n') + (list.length > 8 ? '\n' + tf`· 외 ${list.length - 8}개` : '');
+          let msg = tf`계정 세트 ${list.length}개를 삭제할까요?` + '\n' + names;
+          if (users.length) {
+            const sn = users.slice(0, 8).map((s) => '· ' + s.name).join('\n') + (users.length > 8 ? '\n' + tf`· 외 ${users.length - 8}개` : '');
+            msg += '\n\n' + tf`이 세트를 쓰는 세션 ${users.length}개는 다음 접속 때 ID·비밀번호를 다시 묻습니다.` + '\n' + sn;
+          } else {
+            msg += '\n\n' + tx('이 세트를 쓰는 세션은 없습니다.');
+          }
+          if (await Dialogs.confirm(tx('계정 세트 삭제'), msg, { okLabel: tf`${list.length}개 삭제`, danger: true })) {
+            const r = await window.api.store.deleteCredentials([...set]);
+            App.setData(r.snapshot);
+            picked.clear(); anchor = null; render();
+            toast(tf`계정 세트 ${r.count}개를 삭제했습니다.`);
           }
           return false;
         } },
@@ -463,12 +561,11 @@ const Dialogs = {
       this.credentialOptions(sel, '', tx('— 직접 입력 —'));
       const user = el('input', { value: username || '' });
       const pw = el('input', { type: 'password' });
-      const save = el('input', { type: 'checkbox', checked: true });
       const bind = el('input', { type: 'checkbox', checked: !!serverId });
       const manual = el('div.form', null,
         field(tx('사용자명'), user),
         field(tx('비밀번호'), pw),
-        field('', el('label', null, save, tx(' 이 ID·비밀번호를 계정 세트로 저장해서 다음에 고를 수 있게 하기'))));
+        field('', el('div', { style: { color: 'var(--muted)', fontSize: '12px' }, text: tx('직접 입력한 ID·비밀번호는 이번 접속에만 쓰고 저장하지 않습니다. 저장하려면 계정 세트를 만드세요.') })));
       const bindRow = serverId ? el('div.form', { style: { marginTop: '8px' } }, field('', el('label', null, bind, tx(' 이 세션의 기본 계정 세트로 지정')))) : null;
       const toggle = () => { manual.classList.toggle('hidden', !!sel.value); };
       sel.addEventListener('change', toggle);
@@ -490,13 +587,7 @@ const Dialogs = {
               result = { credentialId: sel.value };
             } else {
               if (!user.value.trim()) { toast(tx('사용자명을 입력하세요.')); return false; }
-              if (save.checked) {
-                const r = await window.api.store.saveCredential({ name: `${user.value.trim()}@${host}`, username: user.value.trim(), password: pw.value });
-                App.setData(r.snapshot);
-                result = { credentialId: r.saved.id };
-              } else {
-                result = { username: user.value.trim(), password: pw.value };
-              }
+              result = { username: user.value.trim(), password: pw.value };
             }
             if (serverId && bind.checked && result.credentialId) {
               const s = App.server(serverId);
@@ -538,21 +629,30 @@ const Dialogs = {
     });
   },
 
-  // 도움말: 화면 언어에 맞는 README(한글 README.md / 영문 README.en.md)를 보여 준다.
-  async help() {
+  // 도움말: 화면 언어에 맞는 README(한글 README.md / 영문 README.en.md)와 변경 이력(CHANGELOG)을 보여 준다.
+  async help(kind = 'readme') {
     const box = el('div.md-help', { text: tx('불러오는 중…') });
     const repo = (App.info && App.info.updateRepo) || 'jinhujang/IndieTerm';
+    const tabs = {};
+    const show = async (k) => {
+      for (const [key, b] of Object.entries(tabs)) b.classList.toggle('on', key === k);
+      box.textContent = tx('불러오는 중…');
+      try {
+        const r = await window.api.help.readme(I18N.getLang(), k);
+        if (!r.text) { box.textContent = tx('도움말 파일을 찾지 못했습니다.'); return; }
+        box.innerHTML = renderMarkdown(r.text);
+        box.scrollTop = 0;
+      } catch (e) { box.textContent = e.message; }
+    };
+    tabs.readme = el('button', { text: tx('설명서'), on: { click: () => show('readme') } });
+    tabs.changelog = el('button', { text: tx('변경 이력'), on: { click: () => show('changelog') } });
     Modal.open({
       title: tf`도움말 · IndieTerm ${(App.info && App.info.version) || ''}`.trim(),
-      body: box, width: 'min(920px, 92vw)',
+      body: el('div', null, el('div.help-tabs', null, tabs.readme, tabs.changelog), box), width: 'min(920px, 92vw)',
       footLeft: el('a', { text: tf`GitHub: ${repo}`, href: `https://github.com/${repo}`, target: '_blank', rel: 'noopener' }),
       buttons: [{ label: tx('닫기'), primary: true }],
     });
-    try {
-      const r = await window.api.help.readme(I18N.getLang());
-      if (!r.text) { box.textContent = tx('도움말 파일을 찾지 못했습니다.'); return; }
-      box.innerHTML = renderMarkdown(r.text);
-    } catch (e) { box.textContent = e.message; }
+    show(kind === 'changelog' ? 'changelog' : 'readme');
   },
 
   // 웹 탭에 저장된 로그인 보기·지우기
@@ -605,6 +705,7 @@ const Dialogs = {
     const autoOpenSftp = cb(s.autoOpenSftp);
     const autoUpdate = cb(s.autoUpdate !== false);
     const webSave = cb(s.webSavePasswords !== false);
+    const mcpOn = cb(!!s.mcpEnabled);
     const updNote = el('span.muted.upd-note');
     const updBtn = el('button', { text: tx('지금 업데이트 확인'), on: { click: async () => {
       updBtn.disabled = true; updNote.textContent = tx('확인하는 중...');
@@ -660,6 +761,9 @@ const Dialogs = {
         field(tx('웹 로그인'), el('div.row', null, el('label', null, webSave, tx(' 웹 탭에서 로그인하면 저장할지 묻고, 다음에 자동으로 넣기')),
           el('button', { text: tx('저장된 로그인…'), on: { click: () => Dialogs.webLogins() } })),
           tx('비밀번호는 Windows 계정 암호화(DPAPI)로 저장해서 이 PC의 이 Windows 사용자만 풀 수 있습니다.')),
+        field(tx('Claude 연결'), el('div.row', null, el('label', null, mcpOn, tx(' Claude 데스크톱 앱·Claude Code가 IndieTerm을 쓰게 하기 (MCP)')),
+          el('button', { text: tx('연결 방법…'), on: { click: () => Dialogs.claudeConnect() } })),
+          tx('이 PC 안에서만 열립니다. 접속과 명령 실행은 매번 이 창에서 허용해야 합니다.')),
         field(tx('업데이트'), el('div.row', null, el('label', null, autoUpdate, tx(' 실행할 때 새 버전 자동 확인')), updBtn),
           el('div.hint', null, tf`GitHub 릴리스(${(App.info && App.info.updateRepo) || ''})에서 받습니다. `, updNote)),
         el('div.settings-ver', { style: { gridColumn: '1 / 3' }, dataset: { noI18n: '' }, text: `IndieTerm ${(App.info && App.info.version) || ''}` })),
@@ -672,6 +776,7 @@ const Dialogs = {
             pasteConfirm: pasteConfirm.checked, pasteLineDelay: Math.max(0, Math.min(2000, Number(pasteLineDelay.value) || 0)),
             sessionLog: sessionLog.checked, sessionLogDir: logDir.value.trim(), saveQuickHistory: saveQuickHistory.checked,
             autoOpenSftp: autoOpenSftp.checked, rightClick: rightClick.value, autoUpdate: autoUpdate.checked, webSavePasswords: webSave.checked,
+            mcpEnabled: mcpOn.checked,
           });
           App.setData({ ...App.data, settings });
           return true;

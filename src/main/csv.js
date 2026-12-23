@@ -77,6 +77,7 @@ function exportCsv(store, includePasswords) {
       if (pub) setName = pub.name || '';
       if (c) { username = c.username || username; if (includePasswords) password = c.password || ''; }
     }
+    else if (includePasswords && s.secret) password = store.serverPassword(s.id);
     const ser = s.protocol === 'serial';
     rows.push([
       s.groupId ? store.groupPath(s.groupId) : '', s.name, s.protocol, s.host, ser ? '' : s.port, username, password, setName, s.note || '',
@@ -120,22 +121,25 @@ function importCsv(store, buf) {
     const named = v.credential_set ? store.data.credentials.find((c) => c.name === v.credential_set) : null;
     if (named && (!v.password || (store.resolveCredential(named.id) || {}).password === v.password)) {
       credentialId = named.id;
-    } else if (v.username && v.password) {
+    } else if (v.credential_set && v.username && v.password) {
+      // 계정 세트 이름이 적힌 줄만 세트를 만든다 (같은 이름·사용자·비밀번호 세트가 있으면 그것을 쓴다).
       const existing = store.data.credentials.find((c) => {
-        if (c.username !== v.username) return false;
+        if (c.name !== v.credential_set || c.username !== v.username) return false;
         const full = store.resolveCredential(c.id);
         return full && full.password === v.password;
       });
       if (existing) credentialId = existing.id;
       else {
-        const c = store.saveCredential({ name: v.credential_set || `${v.username}@${v.host}`, username: v.username, password: v.password });
+        const c = store.saveCredential({ name: v.credential_set, username: v.username, password: v.password });
         credentialId = c.id;
         credCount++;
       }
     }
+    // 계정 세트 이름이 비어 있으면 세트를 만들지 않고 비밀번호는 이 세션에만 둔다.
+    const ownPassword = !credentialId && v.password ? v.password : '';
     store.saveServer({
       name: v.name || v.host, groupId, protocol, host: v.host,
-      port: Number(v.port) || DEFAULT_PORTS[protocol], username: v.username || '', credentialId, note: v.note || '',
+      port: Number(v.port) || DEFAULT_PORTS[protocol], username: v.username || '', credentialId, password: ownPassword, note: v.note || '',
       options: {
         path: v.path, openMode: v.open_mode, ignoreCert: yes(v.ignore_cert),
         windowMode: String(v.rdp_fullscreen || '').trim() === '' || yes(v.rdp_fullscreen) ? 'full' : 'window', width: v.rdp_width, height: v.rdp_height,

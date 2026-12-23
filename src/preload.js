@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('api', {
     groupDeleteCount: (id) => call('store:groupDeleteCount', id),
     saveCredential: (c) => call('store:saveCredential', c),
     deleteCredential: (id) => call('store:deleteCredential', id),
+    deleteCredentials: (ids) => call('store:deleteCredentials', ids),
     saveSettings: (s) => call('store:saveSettings', s),
     addQuickHistory: (q) => call('store:addQuickHistory', q),
     exportSessions: (opts) => call('store:export', opts),
@@ -101,7 +102,7 @@ contextBridge.exposeInMainWorld('api', {
     saveBinary: (name, data, filters) => call('dialog:saveBinary', name, data, filters),
   },
   help: {
-    readme: (lang) => call('app:readme', lang),
+    readme: (lang, kind) => call('app:readme', lang, kind),
   },
   update: {
     check: () => call('update:check'),
@@ -142,6 +143,13 @@ contextBridge.exposeInMainWorld('api', {
     openFile: (f) => call('log:openFile', f),
   },
   appInfo: () => call('app:info'),
+  mcp: {
+    state: () => call('mcp:state'),
+    addToClaudeDesktop: () => call('mcp:addToClaudeDesktop'),
+    onState: (fn) => on('mcp:state', fn),
+    onRequest: (fn) => on('mcp:req', fn),
+    respond: (reqId, result) => ipcRenderer.send('mcp:res', { reqId, result }),
+  },
   pathForFile: (file) => {
     try { return webUtils.getPathForFile(file); } catch { return ''; }
   },

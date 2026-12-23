@@ -126,6 +126,10 @@ class ConnectionManager {
     if (p.credentialId) {
       const c = this.store.resolveCredential(p.credentialId);
       if (c) auth = c;
+    } else if (!auth.password && !auth.keyPath && p.serverId) {
+      // 계정 세트 없이 세션에만 저장된 비밀번호
+      const pw = this.store.serverPassword(p.serverId);
+      if (pw) auth.password = pw;
     }
     return auth;
   }

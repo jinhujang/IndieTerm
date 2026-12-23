@@ -16,6 +16,7 @@ const localshell = require('./localshell');
 const csv = require('./csv');
 const dhcp = require('./dhcp');
 const { Updater } = require('./updater');
+const { McpServer } = require('./mcp');
 const dhcpServer = new dhcp.DhcpServer();
 const pinger = new PingMonitor();
 const captures = new CaptureManager();
@@ -29,6 +30,7 @@ let win = null;
 let store = null;
 let conns = null;
 let updater = null;
+let mcp = null;
 const UPDATE_REPO = (require('../../package.json').indieterm || {}).updateRepo || 'jinhujang/IndieTerm';
 const scans = new Map();
 const transfers = new Map();
@@ -157,7 +159,22 @@ function registerIpc() {
   handle('store:deleteServer', (e, id) => { store.deleteServer(id); return store.snapshot(); });
   handle('store:saveCredential', (e, c) => { const saved = store.saveCredential(c); return { saved, snapshot: store.snapshot() }; });
   handle('store:deleteCredential', (e, id) => { store.deleteCredential(id); return store.snapshot(); });
-  handle('store:saveSettings', (e, partial) => store.saveSettings(partial));
+  handle('store:deleteCredentials', (e, ids) => { const count = store.deleteCredentials(Array.isArray(ids) ? ids : []); return { count, snapshot: store.snapshot() }; });
+  handle('store:saveSettings', async (e, partial) => {
+    const settings = store.saveSettings(partial);
+    if (partial && 'mcpEnabled' in partial) await syncMcp();
+    return settings;
+  });
+  // ---------- Claude 연결 (MCP) ----------
+  handle('mcp:state', () => mcpInfo());
+  handle('mcp:addToClaudeDesktop', () => addToClaudeDesktop());
+  ipcMain.on('mcp:res', (e, msg) => {
+    const p = msg && mcpPending.get(msg.reqId);
+    if (!p) return;
+    mcpPending.delete(msg.reqId);
+    clearTimeout(p.timer);
+    p.resolve(msg.result || {});
+  });
   handle('store:export', async (e, opts) => {
     const format = opts && opts.format === 'json' ? 'json' : 'csv';
     const r = await dialog.showSaveDialog(win, {
@@ -368,9 +385,10 @@ function registerIpc() {
   });
   handle('update:check', () => updater.check(true));
   // 도움말: 화면 언어에 맞는 README (영문은 README.en.md)
-  handle('app:readme', (e, lang) => {
+  handle('app:readme', (e, lang, kind) => {
     const root = path.join(__dirname, '..', '..');
-    const names = lang === 'en' ? ['README.en.md', 'README.md'] : ['README.md', 'README.en.md'];
+    const base = kind === 'changelog' ? 'CHANGELOG' : 'README';
+    const names = lang === 'en' ? [`${base}.en.md`, `${base}.md`] : [`${base}.md`, `${base}.en.md`];
     for (const n of names) {
       try { return { name: n, text: fs.readFileSync(path.join(root, n), 'utf8') }; } catch { /* 다음 파일 */ }
     }
@@ -533,6 +551,11 @@ function setupWebHandlers() {
       if (info.credentialId) {
         const c = store.resolveCredential(info.credentialId);
         if (c && c.username) { callback(c.username, c.password || ''); return; }
+      }
+      if (!info.credentialId && info.serverId) {
+        const srv = store.data.servers.find((x) => x.id === info.serverId);
+        const pw = store.serverPassword(info.serverId);
+        if (srv && srv.username && pw) { callback(srv.username, pw); return; }
       }
     }
     const reqId = ++webAuthSeq;
@@ -754,6 +777,104 @@ function defaultLogDir() {
   return path.join(app.getPath('documents'), 'IndieTerm', 'logs');
 }
 
+// ---------------- Claude 연결 (로컬 MCP 서버) ----------------
+const mcpPending = new Map();
+let mcpSeq = 0;
+
+// renderer에 일을 맡기고 답을 기다린다. 승인 창은 사용자가 답할 때까지 기다리므로 넉넉히 둔다.
+function mcpAsk(op, params) {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) { resolve({ error: 'IndieTerm window is not open.' }); return; }
+    const reqId = ++mcpSeq;
+    const timer = setTimeout(() => { mcpPending.delete(reqId); resolve({ error: 'IndieTerm did not answer in time.' }); }, 5 * 60 * 1000);
+    mcpPending.set(reqId, { resolve, timer });
+    if (['open', 'run', 'key'].includes(op) && !win.isFocused()) {
+      try { win.flashFrame(true); win.once('focus', () => { if (!win.isDestroyed()) win.flashFrame(false); }); } catch { /* 무시 */ }
+    }
+    send('mcp:req', { reqId, op, params });
+  });
+}
+
+function mcpBridgePath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'mcp', 'indieterm-mcp.ps1')
+    : path.join(__dirname, '..', '..', 'resources', 'mcp', 'indieterm-mcp.ps1');
+}
+
+function mcpClientEntry() {
+  return { command: 'powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', mcpBridgePath()] };
+}
+
+// Claude 데스크톱 앱 설정 파일 후보: 일반 설치(%APPDATA%\Claude)와 스토어(MSIX) 설치
+function claudeDesktopConfigs() {
+  const out = [path.join(app.getPath('appData'), 'Claude', 'claude_desktop_config.json')];
+  const local = process.env.LOCALAPPDATA;
+  if (local) {
+    try {
+      for (const d of fs.readdirSync(path.join(local, 'Packages'))) {
+        if (/^Claude_/i.test(d)) out.push(path.join(local, 'Packages', d, 'LocalCache', 'Roaming', 'Claude', 'claude_desktop_config.json'));
+      }
+    } catch { /* 없음 */ }
+  }
+  return out;
+}
+
+function mcpInfo() {
+  const entry = mcpClientEntry();
+  const q = (a) => (/\s/.test(a) ? `"${a}"` : a);
+  return {
+    ...(mcp ? mcp.state() : { running: false }),
+    enabled: !!store.data.settings.mcpEnabled,
+    bridge: entry.args[entry.args.length - 1],
+    bridgeExists: fs.existsSync(mcpBridgePath()),
+    desktopJson: JSON.stringify({ mcpServers: { indieterm: entry } }, null, 2),
+    codeCommand: `claude mcp add indieterm --scope user -- ${[entry.command, ...entry.args].map(q).join(' ')}`,
+  };
+}
+
+// 사용자가 설정 창에서 단추를 눌렀을 때만 Claude 데스크톱 앱 설정에 IndieTerm을 넣는다 (먼저 백업).
+function addToClaudeDesktop() {
+  const files = claudeDesktopConfigs();
+  let targets = files.filter((f) => fs.existsSync(f) || fs.existsSync(path.dirname(f)));
+  if (!targets.length) targets = [files[0]];
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const done = [];
+  for (const f of targets) {
+    let cfg = {};
+    let backup = '';
+    if (fs.existsSync(f)) {
+      const raw = fs.readFileSync(f, 'utf8').replace(/^\ufeff/, '');
+      if (raw.trim()) {
+        try { cfg = JSON.parse(raw); } catch { throw new Error(tf`Claude 설정 파일을 읽을 수 없어 바꾸지 않았습니다: ${f}`); }
+      }
+      backup = `${f}.indieterm-backup-${stamp}`;
+      fs.copyFileSync(f, backup);
+    } else {
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+    }
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) cfg = {};
+    if (!cfg.mcpServers || typeof cfg.mcpServers !== 'object') cfg.mcpServers = {};
+    cfg.mcpServers.indieterm = mcpClientEntry();
+    fs.writeFileSync(f, JSON.stringify(cfg, null, 2), 'utf8');
+    done.push({ file: f, backup });
+  }
+  return done;
+}
+
+async function syncMcp() {
+  if (!mcp) {
+    mcp = new McpServer({
+      dir: app.getPath('userData'), version: app.getVersion(), store, ask: mcpAsk,
+      onState: () => send('mcp:state', mcpInfo()),
+    });
+  }
+  if (store.data.settings.mcpEnabled) {
+    try { await mcp.start(); } catch (e) { send('mcp:state', { ...mcpInfo(), error: e.message }); throw e; }
+  } else {
+    mcp.stop();
+  }
+}
+
 app.on('second-instance', () => {
   if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
 });
@@ -772,13 +893,14 @@ app.whenReady().then(() => {
   registerIpc();
   setupWebHandlers();
   createWindow();
+  if (store.data.settings.mcpEnabled) syncMcp().catch(() => { /* 설정 창에서 오류를 보여 줌 */ });
   // 설치된 프로그램이면 시작하고 조금 뒤, 그다음 6시간마다 새 버전을 확인한다.
   const autoCheck = () => { if (store.data.settings.autoUpdate !== false && (app.isPackaged || process.env.INDIETERM_UPDATE_API)) updater.check(false); };
   setTimeout(autoCheck, 8000);
   setInterval(autoCheck, 6 * 3600 * 1000);
 });
 
-app.on('will-quit', () => { if (updater) updater.onQuit(); });
+app.on('will-quit', () => { if (updater) updater.onQuit(); if (mcp) mcp.stop(); });
 
 app.on('window-all-closed', () => {
   if (conns) conns.closeAll();
