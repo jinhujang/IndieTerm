@@ -25,6 +25,7 @@ const DEFAULT_SETTINGS = {
   language: 'auto', // 'auto' | 'ko' | 'en' (auto: 설치할 때 고른 언어, 없으면 Windows 언어)
   autoUpdate: true, // 실행할 때 GitHub 릴리스에서 새 버전 확인
   mcpEnabled: false, // Claude 연결(로컬 MCP 서버). 기본은 꺼짐
+  mcpAllowedSessions: [], // Claude 요청을 묻지 않고 허용할 세션 id (위험 명령은 계속 물음)
   updateLastCheck: 0,
   updateSkip: '', // '이 버전 건너뛰기'로 고른 버전
   sidebarWidth: 280,
@@ -278,6 +279,7 @@ class Store {
     const before = { g: this.data.groups.length, s: this.data.servers.length };
     this.data.groups = this.data.groups.filter((x) => !ids.has(x.id));
     this.data.servers = this.data.servers.filter((s) => !ids.has(s.groupId || ''));
+    this._pruneMcpAllowed();
     this.save();
     return { groups: before.g - this.data.groups.length, servers: before.s - this.data.servers.length };
   }
@@ -390,7 +392,16 @@ class Store {
 
   deleteServer(id) {
     this.data.servers = this.data.servers.filter((s) => s.id !== id);
+    this._pruneMcpAllowed();
     this.save();
+  }
+
+  // 지운 세션은 Claude '항상 허용' 목록에서도 뺀다.
+  _pruneMcpAllowed() {
+    const list = this.data.settings.mcpAllowedSessions;
+    if (!Array.isArray(list) || !list.length) return;
+    const ids = new Set(this.data.servers.map((s) => s.id));
+    this.data.settings.mcpAllowedSessions = list.filter((id) => ids.has(id));
   }
 
   // 계정 세트 없이 이 세션에만 둔 비밀번호 (CSV 가져오기에서 계정 세트 이름이 빈 줄)
@@ -417,6 +428,7 @@ class Store {
     const set = new Set(ids || []);
     const before = this.data.servers.length;
     this.data.servers = this.data.servers.filter((s) => !set.has(s.id));
+    this._pruneMcpAllowed();
     this.save();
     return before - this.data.servers.length;
   }
@@ -576,6 +588,9 @@ class Store {
     for (const k of Object.keys(partial || {})) {
       if (allowed.includes(k)) this.data.settings[k] = partial[k];
     }
+    const al = this.data.settings.mcpAllowedSessions;
+    this.data.settings.mcpAllowedSessions = Array.isArray(al) ? [...new Set(al.filter((x) => typeof x === 'string'))] : [];
+    this._pruneMcpAllowed();
     this.save();
     return this.data.settings;
   }

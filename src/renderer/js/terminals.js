@@ -275,7 +275,7 @@ class TermTab {
       });
       if (r && r.snapshot) {
         App.setData(r.snapshot);
-        if (r.server) this.serverId = r.server.id;
+        if (r.server) { this.serverId = r.server.id; if (typeof Claude !== 'undefined') Claude.refreshMarks(); }
         if (r.created) toast(tf`빠른 연결 기록에 '${r.server.name}' 세션을 저장했습니다.`);
       }
     } catch { /* 기록 저장 실패는 접속에 영향 없음 */ }
@@ -559,6 +559,7 @@ const Terminals = {
     $('#term-area').append(t.pane);
     $('#welcome').classList.add('hidden');
     t.bcBox.checked = t.broadcast;
+    if (typeof Claude !== 'undefined' && t.serverId) Claude.refreshMarks();
     this.activate(t);
     return t;
   },
@@ -706,6 +707,8 @@ const Terminals = {
       t.logFile ? '-' : null,
       t.logFile ? { label: tx('작업 기록 파일 열기'), action: async () => { const err = await window.api.log.openFile(t.logFile); if (err) toast(err); } } : null,
       t.logFile ? { label: tx('작업 기록 폴더 열기'), action: () => window.api.log.openDir() } : null,
+      t.claudeAllow ? '-' : null,
+      t.claudeAllow ? { label: tx('Claude 계속 허용 그만'), action: () => Claude.setTabAllowed(t, false) } : null,
       '-',
       { label: tx('닫기'), action: () => this.close(t) },
       { label: tx('다른 탭 모두 닫기'), action: async () => {

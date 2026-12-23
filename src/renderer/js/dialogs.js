@@ -453,13 +453,50 @@ const Dialogs = {
       el('div.row', null, copyBtn(info.codeCommand)),
       el('pre', { text: info.codeCommand, dataset: { noI18n: '' } }),
       el('h3', { text: tx('안전') }),
-      el('div.hint', { text: tx('IndieTerm이 켜져 있고 이 기능이 켜져 있을 때만 연결됩니다. 접속, 명령 실행, 키 입력은 매번 IndieTerm 창에서 허용해야 하고, 재부팅·삭제 같은 위험한 명령은 빨갛게 표시됩니다. 비밀번호는 Claude에 넘기지 않습니다.') }),
+      el('div.hint', { text: tx('IndieTerm이 켜져 있고 이 기능이 켜져 있을 때만 연결됩니다. 접속, 명령 실행, 키 입력은 IndieTerm 창에서 허용해야 합니다. 승인 창에서 "이 탭은 계속 허용"(탭을 닫을 때까지)이나 "이 세션은 항상 허용"(다시 켜도)을 고르면 그다음부터는 묻지 않지만, 재부팅·삭제 같은 위험할 수 있는 명령은 빨갛게 표시하고 매번 묻습니다. 비밀번호는 Claude에 넘기지 않습니다.') }),
+      el('div.row', null, el('button', { text: tx('허용 목록…'), on: { click: () => Dialogs.claudeAllowed() } })),
       info.bridgeExists ? null : el('div.warnbox', { text: tf`연결 도우미 파일이 없습니다: ${info.bridge}` }));
     return new Promise((resolve) => {
       Modal.open({
         title: tx('Claude 연결 (MCP)'), width: 680, body,
         buttons: [{ label: tx('닫기'), primary: true }],
         onClose: () => { Claude.onChange = prevHook; resolve(); },
+      });
+    });
+  },
+
+  // ---------- Claude 계속 허용 목록 ----------
+  claudeAllowed() {
+    return new Promise((resolve) => {
+      const wrap = el('div.mcp-allowed');
+      const paint = () => {
+        wrap.replaceChildren();
+        const tabs = (Terminals.tabs || []).filter((t) => t.claudeAllow);
+        const sessions = Claude.allowedSessions().map((id) => App.server(id)).filter(Boolean);
+        wrap.append(el('h3', { text: tx('이 탭은 계속 허용 (탭을 닫으면 없어짐)') }));
+        if (!tabs.length) wrap.append(el('div.muted', { text: tx('없음') }));
+        for (const t of tabs) {
+          wrap.append(el('div.row.mcp-allow-row', null,
+            el('span.grow', { text: `${t.title}  (${(t.protocol || '').toUpperCase()} ${t.host || ''})`, dataset: { noI18n: '' } }),
+            el('button', { text: tx('빼기'), on: { click: () => { Claude.setTabAllowed(t, false); paint(); } } })));
+        }
+        wrap.append(el('h3', { text: tx('이 세션은 항상 허용 (다시 켜도 유지)') }));
+        if (!sessions.length) wrap.append(el('div.muted', { text: tx('없음') }));
+        for (const s of sessions) {
+          wrap.append(el('div.row.mcp-allow-row', null,
+            el('span.grow', { text: `${s.name}  (${s.protocol.toUpperCase()} ${s.host}${s.port ? ':' + s.port : ''})`, dataset: { noI18n: '' } }),
+            el('button', { text: tx('빼기'), on: { click: async () => {
+              try { await Claude.setSessionAllowed(s.id, false); } catch (e) { toast(e.message, 'error'); }
+              paint();
+            } } })));
+        }
+        wrap.append(el('div.hint', { text: tx('여기 있는 탭과 세션에서는 Claude의 접속·명령 실행·키 입력을 묻지 않고 허용합니다. 위험할 수 있는 명령은 계속 묻습니다.') }));
+      };
+      paint();
+      Modal.open({
+        title: tx('Claude 계속 허용 목록'), width: 560, body: wrap,
+        buttons: [{ label: tx('닫기'), primary: true }],
+        onClose: () => resolve(),
       });
     });
   },
@@ -762,8 +799,9 @@ const Dialogs = {
           el('button', { text: tx('저장된 로그인…'), on: { click: () => Dialogs.webLogins() } })),
           tx('비밀번호는 Windows 계정 암호화(DPAPI)로 저장해서 이 PC의 이 Windows 사용자만 풀 수 있습니다.')),
         field(tx('Claude 연결'), el('div.row', null, el('label', null, mcpOn, tx(' Claude 데스크톱 앱·Claude Code가 IndieTerm을 쓰게 하기 (MCP)')),
-          el('button', { text: tx('연결 방법…'), on: { click: () => Dialogs.claudeConnect() } })),
-          tx('이 PC 안에서만 열립니다. 접속과 명령 실행은 매번 이 창에서 허용해야 합니다.')),
+          el('button', { text: tx('연결 방법…'), on: { click: () => Dialogs.claudeConnect() } }),
+          el('button', { text: tx('허용 목록…'), on: { click: () => Dialogs.claudeAllowed() } })),
+          tx('이 PC 안에서만 열립니다. 접속과 명령 실행은 이 창에서 허용해야 하고, 탭이나 세션을 "계속 허용"해 두면 위험할 수 있는 명령만 다시 묻습니다.')),
         field(tx('업데이트'), el('div.row', null, el('label', null, autoUpdate, tx(' 실행할 때 새 버전 자동 확인')), updBtn),
           el('div.hint', null, tf`GitHub 릴리스(${(App.info && App.info.updateRepo) || ''})에서 받습니다. `, updNote)),
         el('div.settings-ver', { style: { gridColumn: '1 / 3' }, dataset: { noI18n: '' }, text: `IndieTerm ${(App.info && App.info.version) || ''}` })),

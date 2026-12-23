@@ -393,3 +393,10 @@ table.grid tr.sel td { background: var(--sel); }
 .mcp-setup .mcp-status { padding: 6px 10px; border-radius: 4px; background: var(--bg3); }
 .help-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
 .help-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mcp-approve .mcp-allow-hint { margin-bottom: 6px; }
+.tab .ai-mark { font-size: 11px; flex: none; }
+.mcp-allowed h3 { font-size: 13px; margin: 12px 0 4px; }
+.mcp-allowed h3:first-child { margin-top: 0; }
+.mcp-allowed .mcp-allow-row { gap: 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.mcp-allowed .mcp-allow-row .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-allowed .hint { margin-top: 10px; }

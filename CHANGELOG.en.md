@@ -1,5 +1,10 @@
 ## IndieTerm revision history
 
+### 1.5.1 (2026-12-23)
+- **Fewer Claude approvals**: the Claude approval prompt now has "Always allow this tab" (not asked again until that tab is closed) and "Always allow this session" (that session is not asked even after IndieTerm restarts). Always allowed tabs show a 🤖 mark.
+- See and remove allowed items in Settings → Claude connection → "Allowed list…". A tab can also be removed with right-click → "Stop always allowing Claude".
+- Commands that may be dangerous, such as reboot or delete, are still asked every time, even on an always allowed tab or session.
+
 ### 1.5.0 (2026-12-23)
 - **Claude connection (MCP)**: when turned on in Settings, the Claude desktop app and Claude Code can list IndieTerm sessions, connect to them, run commands and read the screen output. It uses your Claude subscription; no API key is needed.
   - It opens on this PC only (127.0.0.1), and every connection, command and key press must be allowed in the IndieTerm window (stop keys such as Ctrl+C and Esc excepted). Requests not answered within 2 minutes are rejected.

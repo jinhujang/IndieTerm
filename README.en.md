@@ -5,7 +5,7 @@ It saves and connects to SSH, Telnet, serial (COM port), Remote Desktop (RDP), H
 The Korean manual is `README.md`.
 
 ## Installation
-Run `IndieTerm-Setup-1.5.0.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
+Run `IndieTerm-Setup-1.5.1.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
 From 1.4.5, IndieTerm **always runs as administrator**. The Windows UAC prompt appears every time you start it.
 During setup, the "Download and install Npcap" option (selected by default) downloads Npcap from npcap.com and opens Npcap's own installer. Npcap is only needed for packet capture; you can leave it out and install it later from the packet capture screen. It is skipped if Npcap is already installed.
 The program has no code signature, so if SmartScreen warns you on the first run, click **More info → Run anyway**.
@@ -77,6 +77,8 @@ Ask Claude things like "Show my IndieTerm sessions" or "Connect to switch1, run 
 
 **Safety**
 - Every connection, command and key press must be **allowed in the IndieTerm window** (only the stop and paging keys Ctrl+C, Esc, `q` and space are sent without asking). The approval prompt shows the command and the target tab, and anything not answered within 2 minutes is rejected. If the IndieTerm window is in the background, its taskbar button flashes.
+- If allowing every time is a bother, choose **Always allow this tab** (not asked again until that tab is closed; "Connect and always allow this tab" for a connection request) or **Always allow this session** (for a saved session, not asked even after IndieTerm restarts) in the approval prompt. Always allowed tabs show a 🤖 mark. See and remove allowed items in Settings → Claude connection → "Allowed list…"; a tab can also be removed with right-click → "Stop always allowing Claude". Deleting a session removes it from the list too.
+- Commands that may be dangerous (below) are asked every time, even on an always allowed tab or session, and that approval prompt has no always-allow buttons.
 - Commands that may be dangerous, such as `reload`, `reboot`, `shutdown`, `rm -rf`, `format`, `write erase`, `erase startup-config`, `del`, `mkfs`, `dd`, `kill -9`, `systemctl stop` and `Remove-Item`, are marked in a red box with the reason.
 - A command goes to that one tab only, even when broadcast input is on.
 - The server listens only on a random port on `127.0.0.1` and requires an access key created anew each time it starts (`%APPDATA%\IndieTerm\mcp.json`). Requests from web pages are refused. Turning it off stops the server and deletes that file.
@@ -100,7 +102,7 @@ Install Node.js 20 or later on Windows, then run `build-windows.bat` in this fol
 ```
 npm install && npm run dist
 ```
-The result is `dist\IndieTerm-Setup-1.5.0.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
+The result is `dist\IndieTerm-Setup-1.5.1.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
 To just run it during development: `npm install`, then `npm start`.
 
 `installer/installer.nsi` is the script used to build the installer with makensis on Linux (it packs electron-builder's win-unpacked folder).

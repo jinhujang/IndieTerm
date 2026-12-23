@@ -69,10 +69,57 @@ const Claude = {
     return t;
   },
 
-  // 승인 창을 하나씩 차례로 띄운다. true면 허용.
+  // ---------- 계속 허용 (탭: 닫을 때까지, 세션: 다시 켜도) ----------
+  allowedSessions() {
+    const list = (App.settings() || {}).mcpAllowedSessions;
+    return Array.isArray(list) ? list.filter((id) => App.server(id)) : [];
+  },
+  sessionAllowed(id) { return !!id && this.allowedSessions().includes(id); },
+  tabAllowed(t) { return !!(t && t.claudeAllow); },
+
+  async setSessionAllowed(id, on) {
+    const cur = this.allowedSessions();
+    const next = on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
+    const settings = await window.api.store.saveSettings({ mcpAllowedSessions: next });
+    App.setData({ ...App.data, settings });
+    this.refreshMarks();
+  },
+
+  setTabAllowed(t, on) {
+    if (!t) return;
+    t.claudeAllow = !!on;
+    this.refreshMarks();
+  },
+
+  // 계속 허용된 탭에 🤖 표시
+  refreshMarks() {
+    for (const t of Terminals.tabs || []) {
+      if (!t.tabEl) continue;
+      const how = this.tabAllowed(t) ? 'tab' : (this.sessionAllowed(t.serverId) ? 'session' : '');
+      let mark = t.tabEl.querySelector('.ai-mark');
+      if (!how) { if (mark) mark.remove(); continue; }
+      if (!mark) {
+        mark = el('span.ai-mark', { text: '🤖' });
+        t.tabEl.insertBefore(mark, t.titleEl);
+      }
+      mark.title = how === 'tab'
+        ? tx('Claude 요청을 이 탭이 닫힐 때까지 묻지 않고 허용합니다 (위험할 수 있는 명령은 묻습니다).')
+        : tx('Claude 요청을 이 세션에서는 항상 묻지 않고 허용합니다 (위험할 수 있는 명령은 묻습니다).');
+    }
+  },
+
+  // 승인 창을 하나씩 차례로 띄운다.
+  // 결과: { ok, how: 'once' | 'tab' | 'session' | 'auto', timedOut }
+  // 위험할 수 있는 명령은 계속 허용해 둔 탭·세션이라도 매번 묻고, 계속 허용 단추도 보이지 않는다.
   approve(opts) {
+    const danger = !!(opts.danger && opts.danger.length);
+    if (!danger && (this.tabAllowed(opts.tab) || this.sessionAllowed(opts.serverId))) {
+      return Promise.resolve({ ok: true, how: 'auto' });
+    }
     const run = () => new Promise((resolve) => {
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      // 기다리는 동안 다른 요청에서 허용했을 수 있다
+      if (!danger && (this.tabAllowed(opts.tab) || this.sessionAllowed(opts.serverId))) { resolve({ ok: true, how: 'auto' }); return; }
       let left = this.APPROVE_SECONDS;
       const countEl = el('div.mcp-count');
       const paint = () => { countEl.textContent = tf`${left}초 안에 답하지 않으면 거부합니다.`; };
@@ -83,25 +130,39 @@ const Claude = {
         left--; paint();
         if (left <= 0) { clearInterval(timer); timedOut = true; m.close(false); }
       }, 1000);
-      const danger = opts.danger && opts.danger.length;
+      const canTab = !danger && opts.allowTab;
+      const canSession = !danger && !!opts.serverId;
       const body = el('div.mcp-approve', null,
         el('div.mcp-who', { text: opts.message }),
         opts.target ? el('div.mcp-target', { text: opts.target }) : null,
         opts.code ? el('pre.mcp-cmd', { text: opts.code, dataset: { noI18n: '' } }) : null,
         danger ? el('div.mcp-danger', { text: tf`⚠ 위험할 수 있는 명령입니다: ${opts.danger.join(', ')}` }) : null,
+        danger ? el('div.hint', { text: tx('위험할 수 있는 명령은 계속 허용해 둔 탭이나 세션에서도 매번 묻습니다.') }) : null,
+        (canTab || canSession) ? el('div.hint.mcp-allow-hint', { text: tx('"계속 허용"을 고르면 위험할 수 있는 명령만 다시 묻습니다. 허용 목록은 설정 → Claude 연결에서 보고 뺄 수 있습니다.') }) : null,
         countEl);
+      const buttons = [{ label: tx('거부'), value: false }];
+      if (canTab) buttons.push({ label: opts.tabLabel || tx('이 탭은 계속 허용'), value: 'tab' });
+      if (canSession) buttons.push({ label: tx('이 세션은 항상 허용'), value: 'session' });
+      buttons.push({ label: opts.okLabel || tx('허용'), value: 'once', primary: !danger, danger });
       m = Modal.open({
         title: tx('Claude 요청 승인'),
-        width: 560,
+        width: canTab && canSession ? 640 : 560,
         body,
-        buttons: [
-          { label: tx('거부'), value: false },
-          { label: opts.okLabel || tx('허용'), value: true, primary: !danger, danger: !!danger },
-        ],
-        onClose: (v) => { clearInterval(timer); resolve({ ok: v === true, timedOut }); },
+        buttons,
+        onClose: (v) => {
+          clearInterval(timer);
+          const ok = v === 'once' || v === 'tab' || v === 'session';
+          resolve({ ok, how: ok ? v : undefined, timedOut });
+        },
       });
     });
-    const p = this.queue.then(run, run);
+    const p = this.queue.then(run, run).then(async (r) => {
+      if (r.ok && r.how === 'session' && opts.serverId) {
+        try { await this.setSessionAllowed(opts.serverId, true); } catch (e) { toast(e.message, 'error'); }
+      }
+      if (r.ok && r.how === 'tab' && opts.tab) this.setTabAllowed(opts.tab, true);
+      return r;
+    });
     this.queue = p.catch(() => {});
     return p;
   },
@@ -119,9 +180,15 @@ const Claude = {
       message: tf`${this.clientName()}이(가) 세션에 접속하려고 합니다.`,
       target: `${s.name}  (${s.protocol.toUpperCase()} ${s.host}${s.port ? ':' + s.port : ''})`,
       okLabel: tx('접속 허용'),
+      serverId: s.id,
+      allowTab: true,
+      tabLabel: tx('접속하고 이 탭은 계속 허용'),
     });
     if (!r.ok) return this.refusal(r);
+    if (r.how === 'auto') setStatus(tf`${this.clientName()} 접속 (계속 허용): ${s.name}`);
     const t = Terminals.openServer(s);
+    if (t && r.how === 'tab') this.setTabAllowed(t, true);
+    else this.refreshMarks();
     if (!t) return { status: 'opened outside IndieTerm (external browser)', session: s.name };
     // 접속이 끝날 때까지(로그인 창은 사용자가 처리) 최대 90초 기다린다.
     const until = Date.now() + 90000;
@@ -162,6 +229,9 @@ const Claude = {
       code: p.command,
       danger: p.danger,
       okLabel: tx('실행'),
+      tab: t,
+      allowTab: true,
+      serverId: t.serverId,
     });
     if (!r.ok) return this.refusal(r);
     if (t.status !== 'connected') return { error: `"${t.title}" is no longer connected.` };
@@ -171,7 +241,9 @@ const Claude = {
     const sub = term.onWriteParsed(() => { last = Date.now(); });
     const startedAt = Date.now();
     window.api.conn.write(t.id, p.command.replace(/\r?\n/g, '\r') + '\r');
-    setStatus(tf`${this.clientName()} 명령 실행: ${p.command.slice(0, 60)}`);
+    setStatus(r.how === 'auto'
+      ? tf`${this.clientName()} 명령 실행 (계속 허용): ${p.command.slice(0, 60)}`
+      : tf`${this.clientName()} 명령 실행: ${p.command.slice(0, 60)}`);
     const maxMs = (Number(p.wait) || 5) * 1000;
     let gotOutput = false;
     const subAny = term.onWriteParsed(() => { gotOutput = true; });
@@ -222,6 +294,9 @@ const Claude = {
         target: `${t.title}  (${t.protocol.toUpperCase()} ${t.host || ''})`,
         code: names[p.key] || p.key,
         okLabel: tx('보내기'),
+        tab: t,
+        allowTab: true,
+        serverId: t.serverId,
       });
       if (!r.ok) return this.refusal(r);
     }

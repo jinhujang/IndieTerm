@@ -1,7 +1,7 @@
 {
   "name": "indie-term",
   "productName": "IndieTerm",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "한글·영문 화면, SSH/Telnet/시리얼/RDP/FTP/웹 세션 관리(중첩 그룹, 계정 세트), 로컬 셸, SFTP 탐색기, 포트·네트워크 스캔, Ping 모니터, 패킷 캡처(TCP 스트림 따라가기), DHCP 서버",
   "main": "src/main/main.js",
   "author": "IndieTerm",

@@ -963,7 +963,25 @@
  "계정 변경·삭제": "changing or deleting accounts",
  "파일 삭제·재부팅": "deleting files or rebooting",
  "설명서": "Manual",
- "변경 이력": "Revision history"
+ "변경 이력": "Revision history",
+ "IndieTerm이 켜져 있고 이 기능이 켜져 있을 때만 연결됩니다. 접속, 명령 실행, 키 입력은 IndieTerm 창에서 허용해야 합니다. 승인 창에서 \"이 탭은 계속 허용\"(탭을 닫을 때까지)이나 \"이 세션은 항상 허용\"(다시 켜도)을 고르면 그다음부터는 묻지 않지만, 재부팅·삭제 같은 위험할 수 있는 명령은 빨갛게 표시하고 매번 묻습니다. 비밀번호는 Claude에 넘기지 않습니다.": "Claude can connect only while IndieTerm is running and this feature is on. Connections, commands and key presses must be allowed in the IndieTerm window. If you choose \"Always allow this tab\" (until the tab is closed) or \"Always allow this session\" (even after a restart) in the approval window, you are not asked again, but commands that may be dangerous, such as reboot or delete, are marked in red and asked every time. Passwords are never given to Claude.",
+ "허용 목록…": "Allowed list…",
+ "이 탭은 계속 허용 (탭을 닫으면 없어짐)": "Always allowed tabs (cleared when the tab is closed)",
+ "빼기": "Remove",
+ "이 세션은 항상 허용 (다시 켜도 유지)": "Always allowed sessions (kept after a restart)",
+ "여기 있는 탭과 세션에서는 Claude의 접속·명령 실행·키 입력을 묻지 않고 허용합니다. 위험할 수 있는 명령은 계속 묻습니다.": "For these tabs and sessions, Claude's connections, commands and key presses are allowed without asking. Commands that may be dangerous are still asked.",
+ "Claude 계속 허용 목록": "Claude allowed list",
+ "이 PC 안에서만 열립니다. 접속과 명령 실행은 이 창에서 허용해야 하고, 탭이나 세션을 \"계속 허용\"해 두면 위험할 수 있는 명령만 다시 묻습니다.": "Opens on this PC only. Connections and commands must be allowed in this window; for a tab or session you set to always allow, only commands that may be dangerous are asked again.",
+ "Claude 계속 허용 그만": "Stop always allowing Claude",
+ "Claude 요청을 이 탭이 닫힐 때까지 묻지 않고 허용합니다 (위험할 수 있는 명령은 묻습니다).": "Claude's requests are allowed without asking until this tab is closed (commands that may be dangerous are still asked).",
+ "Claude 요청을 이 세션에서는 항상 묻지 않고 허용합니다 (위험할 수 있는 명령은 묻습니다).": "Claude's requests are always allowed without asking for this session (commands that may be dangerous are still asked).",
+ "위험할 수 있는 명령은 계속 허용해 둔 탭이나 세션에서도 매번 묻습니다.": "Commands that may be dangerous are asked every time, even on an always allowed tab or session.",
+ "\"계속 허용\"을 고르면 위험할 수 있는 명령만 다시 묻습니다. 허용 목록은 설정 → Claude 연결에서 보고 뺄 수 있습니다.": "If you choose an \"Always allow\" option, only commands that may be dangerous are asked again. See and remove allowed items in Settings → Claude connection.",
+ "이 탭은 계속 허용": "Always allow this tab",
+ "이 세션은 항상 허용": "Always allow this session",
+ "접속하고 이 탭은 계속 허용": "Connect and always allow this tab",
+ "{0} 접속 (계속 허용): {1}": "{0} connecting (always allowed): {1}",
+ "{0} 명령 실행 (계속 허용): {1}": "{0} running command (always allowed): {1}"
 };
   if (typeof module === 'object' && module.exports) module.exports = EN; else root.I18N_EN = EN;
 })(this);

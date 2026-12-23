@@ -4,7 +4,7 @@ Windows용 터미널·원격 접속 프로그램입니다. (Electron + xterm.js 
 SSH, 텔넷, 시리얼(COM 포트), 원격 데스크톱(RDP), HTTP/HTTPS, FTP/FTPS 세션을 저장해 두고 접속하며, CMD·PowerShell도 프로그램 안 탭으로 엽니다.
 
 ## 설치
-`IndieTerm-Setup-1.5.0.exe`를 실행하면 설치됩니다. 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\IndieTerm`)에 설치되고, 바탕화면·시작 메뉴 바로가기가 생깁니다.
+`IndieTerm-Setup-1.5.1.exe`를 실행하면 설치됩니다. 관리자 권한 없이 사용자 폴더(`%LOCALAPPDATA%\Programs\IndieTerm`)에 설치되고, 바탕화면·시작 메뉴 바로가기가 생깁니다.
 IndieTerm은 1.4.5부터 **항상 관리자 권한으로 실행**됩니다. 실행할 때마다 Windows UAC 확인 창이 뜹니다.
 설치 중 "Npcap 받아서 설치" 항목(기본 선택)이 npcap.com에서 Npcap을 내려받아 Npcap 자체 설치 창을 띄웁니다. 패킷 캡처에만 필요하고, 빼고 설치한 뒤 나중에 패킷 캡처 화면에서 설치해도 됩니다. 이미 설치돼 있으면 건너뜁니다.
 코드 서명이 없어서 처음 실행할 때 SmartScreen 경고가 뜨면 **추가 정보 → 실행**을 누르면 됩니다.
@@ -75,7 +75,9 @@ Claude에게 "IndieTerm 세션 목록 보여 줘", "스위치1에 접속해서 s
 3. Claude 쪽에서는 IndieTerm 설치 폴더의 `resources\mcp\indieterm-mcp.ps1`(PowerShell)을 실행해 IndieTerm에 연결합니다. IndieTerm이 켜져 있고 이 기능이 켜져 있을 때만 연결됩니다.
 
 **안전 장치**
-- 접속, 명령 실행, 키 입력은 **매번 IndieTerm 창에서 허용**해야 합니다(멈추기·넘기기용 Ctrl+C, Esc, `q`, 스페이스만 묻지 않고 보냄). 승인 창에 실행할 명령과 대상 탭이 나오고, 2분 안에 누르지 않으면 거부합니다. IndieTerm 창이 뒤에 있으면 작업 표시줄 단추가 깜박입니다.
+- 접속, 명령 실행, 키 입력은 **IndieTerm 창에서 허용**해야 합니다(멈추기·넘기기용 Ctrl+C, Esc, `q`, 스페이스만 묻지 않고 보냄). 승인 창에 실행할 명령과 대상 탭이 나오고, 2분 안에 누르지 않으면 거부합니다. IndieTerm 창이 뒤에 있으면 작업 표시줄 단추가 깜박입니다.
+- 매번 누르기 번거로우면 승인 창에서 **이 탭은 계속 허용**(그 탭을 닫을 때까지 묻지 않음, 접속 요청에서는 "접속하고 이 탭은 계속 허용")이나 **이 세션은 항상 허용**(저장된 세션이면 IndieTerm을 다시 켜도 묻지 않음)을 고르세요. 계속 허용한 탭에는 🤖 표시가 붙습니다. 허용 목록은 설정 → Claude 연결 → "허용 목록…"에서 보고 뺄 수 있고, 탭은 오른쪽 클릭 "Claude 계속 허용 그만"으로도 뺄 수 있습니다. 세션을 지우면 목록에서도 빠집니다.
+- 위험할 수 있는 명령(아래)은 계속 허용해 둔 탭·세션에서도 매번 묻고, 그 승인 창에는 계속 허용 단추가 나오지 않습니다.
 - `reload`, `reboot`, `shutdown`, `rm -rf`, `format`, `write erase`, `erase startup-config`, `del`, `mkfs`, `dd`, `kill -9`, `systemctl stop`, `Remove-Item` 등 위험할 수 있는 명령은 승인 창에 빨간 상자로 이유와 함께 따로 표시합니다.
 - 명령은 그 탭 하나에만 보냅니다. 동시 입력이 켜져 있어도 다른 탭에는 가지 않습니다.
 - 서버는 `127.0.0.1`의 임의 포트에서만 열리고, 켤 때마다 새로 만든 접속 키(`%APPDATA%\IndieTerm\mcp.json`)가 있어야 합니다. 웹 페이지에서 오는 요청은 거부합니다. 끄면 서버와 이 파일을 지웁니다.
@@ -99,7 +101,7 @@ Windows에 Node.js 20 이상을 설치한 뒤 이 폴더에서 `build-windows.ba
 ```
 npm install && npm run dist
 ```
-결과물은 `dist\IndieTerm-Setup-1.5.0.exe`입니다. GitHub에 올렸다면 `.github/workflows/build-windows.yml` 워크플로를 Actions 탭에서 실행해도 같은 설치 파일이 만들어집니다.
+결과물은 `dist\IndieTerm-Setup-1.5.1.exe`입니다. GitHub에 올렸다면 `.github/workflows/build-windows.yml` 워크플로를 Actions 탭에서 실행해도 같은 설치 파일이 만들어집니다.
 개발 중 실행만 하려면 `npm install` 후 `npm start`.
 
 `installer/installer.nsi`는 Linux에서 makensis로 설치 파일을 만들 때 쓴 스크립트입니다(electron-builder의 win-unpacked 폴더를 묶음).
