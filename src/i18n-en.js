@@ -981,7 +981,27 @@
  "이 세션은 항상 허용": "Always allow this session",
  "접속하고 이 탭은 계속 허용": "Connect and always allow this tab",
  "{0} 접속 (계속 허용): {1}": "{0} connecting (always allowed): {1}",
- "{0} 명령 실행 (계속 허용): {1}": "{0} running command (always allowed): {1}"
+ "{0} 명령 실행 (계속 허용): {1}": "{0} running command (always allowed): {1}",
+ "IndieTerm 끌어 놓기": "IndieTerm drop window",
+ "여기에 파일이나 폴더를 끌어다 놓으세요": "Drag files or folders here",
+ "업로드 위치": "Upload to",
+ "파일 창에 열린 서버가 없습니다. SSH나 FTP 탭을 선택하세요.": "No server is open in the Files panel. Select an SSH or FTP tab.",
+ "개 항목을 업로드합니다": " item(s) sent for upload",
+ "IndieTerm은 관리자 권한으로 실행되어 Windows가 탐색기에서 본 창으로 끌어 넣기를 막습니다. 이 창은 그 대신 파일을 받습니다.": "IndieTerm runs as administrator, so Windows blocks dragging from File Explorer into the main window. This window takes the files instead.",
+ "복사한 파일 붙여넣기": "Paste copied files",
+ "끌어 놓기 창 열기": "Open drop window",
+ "탐색기에서 끌어 넣기는 관리자 권한 때문에 Windows가 막습니다. 탐색기에서 복사(Ctrl+C)한 뒤 여기서 Ctrl+V 하거나 끌어 놓기 창을 쓰세요.": "Windows blocks dragging from File Explorer because IndieTerm runs as administrator. Copy files in Explorer (Ctrl+C) and press Ctrl+V here, or use the drop window.",
+ "탐색기 파일은 끌어 넣거나, 복사(Ctrl+C)한 뒤 여기서 Ctrl+V로 올릴 수 있습니다.": "Drag files in from File Explorer, or copy them (Ctrl+C) and press Ctrl+V here.",
+ "폴더는 두 번 눌러 열고, 파일을 바탕화면으로 끌어내면 다운로드됩니다.": "Double-click a folder to open it; drag files to the desktop to download them.",
+ "이름에 / 는 쓸 수 없습니다.": "A name can't contain /.",
+ "같은 이름이 이미 있습니다: {0}": "That name already exists: {0}",
+ "같은 이름이 있습니다": "Name already exists",
+ "{0}에 같은 이름이 {1}개 있습니다. 덮어쓸까요?": "{0} already has {1} item(s) with the same name. Overwrite them?",
+ "같은 이름은 건너뛰기": "Skip existing",
+ "덮어쓰기": "Overwrite",
+ "올릴 새 파일이 없습니다.": "Nothing new to upload.",
+ "클립보드에 복사한 파일이 없습니다. 탐색기에서 파일을 고르고 Ctrl+C 하세요.": "No copied files on the clipboard. Select files in File Explorer and press Ctrl+C.",
+ "받을 새 파일이 없습니다.": "Nothing new to download."
 };
   if (typeof module === 'object' && module.exports) module.exports = EN; else root.I18N_EN = EN;
 })(this);

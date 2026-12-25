@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>IndieTerm</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1b1d23; color: #d7dae0; font: 13px "Segoe UI", "Malgun Gothic", sans-serif; user-select: none; }
+    body { display: flex; flex-direction: column; padding: 10px; box-sizing: border-box; gap: 8px; }
+    #zone { flex: 1; border: 2px dashed #3d4452; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 10px; gap: 6px; }
+    #zone.over { border-color: #4f8cff; background: #1f3352; }
+    #zone .big { font-size: 28px; }
+    #target { font-size: 12px; color: #9fc3ff; word-break: break-all; }
+    #target.none { color: #e5a050; }
+    #msg { font-size: 12px; color: #7ccf8a; min-height: 16px; }
+    #why { font-size: 11px; color: #8a909c; line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div id="zone"><div class="big">⤒</div><div id="dropText"></div><div id="target"></div><div id="msg"></div></div>
+  <div id="why"></div>
+  <script src="js/drop.js"></script>
+</body>
+</html>

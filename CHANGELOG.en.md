@@ -1,5 +1,13 @@
 ## IndieTerm revision history
 
+### 1.5.2 (2026-12-25)
+- **Opening subfolders fixed**: double-clicking a folder in the Files panel didn't open it (the list was redrawn on every click, which broke the second click). Enter also opens a folder, Backspace goes up, and arrow keys select.
+- **Uploading from File Explorer**: Windows blocks dragging from File Explorer into the main window because IndieTerm runs as administrator, so there are two new ways in.
+  - Copy files or folders in Explorer (Ctrl+C) and press Ctrl+V in the file list to upload them.
+  - Open the "drop window" (upload ⤒ button, right-click menu, or the hint under the Files panel) and drag files onto it; they go to the folder open in the Files panel. The window stays on top.
+- **Same-name check**: uploading or downloading now asks to overwrite, skip or cancel when a name already exists (before, files were overwritten silently). New folder and rename refuse a name that's already there.
+- FTP: double-clicking a link that points to a folder now opens that folder.
+
 ### 1.5.1 (2026-12-23)
 - **Fewer Claude approvals**: the Claude approval prompt now has "Always allow this tab" (not asked again until that tab is closed) and "Always allow this session" (that session is not asked even after IndieTerm restarts). Always allowed tabs show a 🤖 mark.
 - See and remove allowed items in Settings → Claude connection → "Allowed list…". A tab can also be removed with right-click → "Stop always allowing Claude".

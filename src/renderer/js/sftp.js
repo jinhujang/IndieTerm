@@ -1,5 +1,5 @@
 'use strict';
-/* global el, $, $$, App, Dialogs, ContextMenu, Terminals, toast, formatBytes, formatDate */
+/* global el, $, $$, App, Dialogs, Modal, ContextMenu, Terminals, toast, formatBytes, formatDate */
 
 function rjoin(dir, name) { return dir === '/' ? `/${name}` : `${dir.replace(/\/+$/, '')}/${name}`; }
 function rdirname(p) {
@@ -7,6 +7,7 @@ function rdirname(p) {
   const i = s.lastIndexOf('/');
   return i <= 0 ? '/' : s.slice(0, i);
 }
+function lbasename(p) { return String(p).replace(/[\\/]+$/, '').split(/[\\/]/).pop(); }
 function shQuote(s) { return `'${String(s).replace(/'/g, `'\\''`)}'`; }
 
 const Sftp = {
@@ -28,6 +29,9 @@ const Sftp = {
       ContextMenu.show(e.clientX, e.clientY, [
         { label: tx('파일 업로드…'), action: () => this.uploadPick(false) },
         { label: tx('폴더 업로드…'), action: () => this.uploadPick(true) },
+        { label: tx('복사한 파일 붙여넣기'), shortcut: 'Ctrl+V', action: () => this.pasteFiles() },
+        '-',
+        { label: tx('끌어 놓기 창 열기'), action: () => this.openDropWindow() },
       ]);
     });
     $('#sftp-download').addEventListener('click', () => this.download(false));
@@ -38,10 +42,17 @@ const Sftp = {
     list.addEventListener('contextmenu', (e) => {
       if (e.target.closest('.fe')) return;
       e.preventDefault();
-      this.selected.clear(); this.renderList();
+      this.selected.clear(); this.paintSelection();
       this.menu(e, null);
     });
-    list.addEventListener('mousedown', (e) => { if (!e.target.closest('.fe')) { this.selected.clear(); this.renderList(); } });
+    list.addEventListener('mousedown', (e) => { if (!e.target.closest('.fe')) { this.selected.clear(); this.paintSelection(); } });
+    // 두 번 누르기: 폴더는 열고, 파일은 다운로드 폴더로 받는다.
+    // (1.5.1까지는 누를 때마다 목록을 새로 그려서 두 번째 클릭이 다른 줄에 떨어져 폴더가 안 열렸다)
+    list.addEventListener('dblclick', (e) => {
+      const row = e.target.closest('.fe');
+      if (!row || !this.tab) return;
+      this.openEntry(row.dataset.name);
+    });
     // 탐색기에서 파일을 끌어와 업로드
     list.addEventListener('dragover', (e) => {
       if (!this.tab || !e.dataTransfer.types.includes('Files')) return;
@@ -61,6 +72,12 @@ const Sftp = {
       if (!paths.length) { toast(tx('끌어온 파일의 경로를 읽을 수 없습니다.'), 'error'); return; }
       this.upload(paths, dir);
     });
+    // 끌어 놓기 창에서 받은 파일 (관리자 권한일 때 탐색기에서 올리는 길)
+    window.api.sftp.onDropFiles((paths) => {
+      if (!this.tab) { toast(tx('파일 창에 열린 서버가 없습니다. SSH나 FTP 탭을 선택하세요.'), 'error'); return; }
+      this.upload(paths, this.tab.cwd);
+    });
+    $('#sftp-hint-drop').addEventListener('click', () => this.openDropWindow());
 
     window.api.on('xfer:progress', (p) => this.onTransfer(p));
     window.api.on('toast', (t) => toast(t.text, t.kind));
@@ -101,6 +118,24 @@ const Sftp = {
     $('#sftp-empty').classList.toggle('hidden', has);
     $('#sftp-view').classList.toggle('hidden', !has);
     if (has) $('#sftp-title').textContent = `${this.tab.title} · ${this.tab.username ? this.tab.username + '@' : ''}${this.tab.host}`;
+    this.hint();
+    this.sendTarget();
+  },
+
+  sendTarget() {
+    const t = this.tab;
+    window.api.sftp.setTarget(t && t.cwd ? { label: t.title, dir: t.cwd } : null);
+  },
+
+  hint() {
+    const info = App.info || {};
+    $('#sftp-hint-text').textContent = info.platform === 'win32' && info.isAdmin
+      ? tx('탐색기에서 끌어 넣기는 관리자 권한 때문에 Windows가 막습니다. 탐색기에서 복사(Ctrl+C)한 뒤 여기서 Ctrl+V 하거나 끌어 놓기 창을 쓰세요.')
+      : tx('탐색기 파일은 끌어 넣거나, 복사(Ctrl+C)한 뒤 여기서 Ctrl+V로 올릴 수 있습니다.');
+  },
+
+  openDropWindow() {
+    window.api.sftp.openDropWindow().catch((e) => toast(e.message, 'error'));
   },
 
   async goHome() {
@@ -136,6 +171,7 @@ const Sftp = {
       this.entries = entries;
       $('#sftp-path').value = real;
       this.renderList();
+      this.sendTarget();
     } catch (e) {
       if (this.tab === t) { toast(tf`폴더를 열 수 없습니다: ${e.message}`, 'error'); if (!this.entries.length) this.showError(e.message); }
     }
@@ -146,7 +182,7 @@ const Sftp = {
     const scroll = list.scrollTop;
     list.innerHTML = '';
     if (this.tab && this.tab.cwd !== '/') {
-      list.append(el('div.fe.dir', { dataset: { name: '..' }, on: { dblclick: () => this.load(rdirname(this.tab.cwd)) } },
+      list.append(el('div.fe.dir.up', { dataset: { name: '..' }, title: tx('상위 폴더') },
         el('span.ic', { text: '📁' }), el('span.nm', { text: '..' }), el('span.sz', { text: '' })));
     }
     this.entries.forEach((f, i) => {
@@ -156,12 +192,11 @@ const Sftp = {
         title: `${f.name}\n${f.isDir ? tx('폴더') : formatBytes(f.size)} · ${formatDate(f.mtime)}${f.perm ? ' · ' + f.perm : ''}`,
         on: {
           mousedown: (e) => { if (e.button === 0 || !this.selected.has(f.name)) this.clickSelect(e, i); },
-          dblclick: () => (f.isDir ? this.load(rjoin(this.tab.cwd, f.name)) : this.downloadNames([f.name], true)),
           contextmenu: (e) => { e.preventDefault(); this.menu(e, f); },
           dragstart: (e) => {
             // 바탕화면/탐색기로 끌어내기: OS 드래그는 메인 프로세스가 시작한다.
             e.preventDefault();
-            if (!this.selected.has(f.name)) { this.selected = new Set([f.name]); this.renderList(); }
+            if (!this.selected.has(f.name)) { this.selected = new Set([f.name]); this.paintSelection(); }
             const paths = [...this.selected].map((n) => rjoin(this.tab.cwd, n));
             window.api.sftp.dragOut(this.tab.id, paths);
           },
@@ -191,7 +226,30 @@ const Sftp = {
       this.selected = new Set([name]);
       this.anchor = i;
     }
-    this.renderList();
+    this.paintSelection();
+  },
+
+  // 목록을 다시 그리지 않고 선택 표시만 바꾼다 (두 번 누르기가 끊기지 않게)
+  paintSelection() {
+    for (const row of $$('#sftp-list .fe')) row.classList.toggle('selected', this.selected.has(row.dataset.name));
+    const first = [...this.selected][0];
+    const row = first && $$('#sftp-list .fe').find((x) => x.dataset.name === first);
+    if (row && this.selected.size === 1) row.scrollIntoView({ block: 'nearest' });
+  },
+
+  // 폴더면 열고, 파일이면 다운로드 폴더로 받는다. FTP 링크는 폴더인지 먼저 열어 본다.
+  async openEntry(name) {
+    if (!this.tab) return;
+    if (name === '..') { this.load(rdirname(this.tab.cwd)); return; }
+    const f = this.entries.find((x) => x.name === name);
+    if (!f) return;
+    const full = rjoin(this.tab.cwd, f.name);
+    if (f.isDir) { this.load(full); return; }
+    if (f.isLink) {
+      const t = this.tab;
+      try { await window.api.sftp.list(t.id, full); if (this.tab === t) this.load(full); return; } catch { /* 파일 링크 */ }
+    }
+    this.downloadNames([f.name], true);
   },
 
   selectedPaths() {
@@ -204,22 +262,35 @@ const Sftp = {
     else if (e.key === 'F2') { const n = [...this.selected][0]; if (n) this.rename(n); }
     else if (e.key === 'Backspace') this.load(rdirname(this.tab.cwd));
     else if (e.key === 'F5') this.refresh();
-    else if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); this.selected = new Set(this.entries.map((x) => x.name)); this.renderList(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); this.selected = new Set(this.entries.map((x) => x.name)); this.paintSelection(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'v') { e.preventDefault(); this.pasteFiles(); }
     else if (e.key === 'Enter') {
       const n = [...this.selected][0];
-      const f = this.entries.find((x) => x.name === n);
-      if (f && f.isDir) this.load(rjoin(this.tab.cwd, f.name));
+      if (n) this.openEntry(n);
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) && this.entries.length) {
+      e.preventDefault();
+      const cur = this.entries.findIndex((x) => this.selected.has(x.name));
+      const last = this.entries.length - 1;
+      let i = e.key === 'Home' ? 0 : e.key === 'End' ? last
+        : cur < 0 ? 0 : Math.max(0, Math.min(last, cur + (e.key === 'ArrowDown' ? 1 : -1)));
+      if (e.shiftKey && this.anchor >= 0) {
+        const [a, b] = [Math.min(this.anchor, i), Math.max(this.anchor, i)];
+        this.selected = new Set(this.entries.slice(a, b + 1).map((x) => x.name));
+      } else { this.selected = new Set([this.entries[i].name]); this.anchor = i; }
+      this.paintSelection();
     }
   },
 
   menu(e, f) {
     const has = this.selected.size > 0;
     ContextMenu.show(e.clientX, e.clientY, [
-      f && f.isDir ? { label: tx('열기'), action: () => this.load(rjoin(this.tab.cwd, f.name)) } : null,
+      f && f.isDir ? { label: tx('열기'), shortcut: 'Enter', action: () => this.openEntry(f.name) } : null,
       { label: tx('다운로드… (폴더 선택)'), disabled: !has, action: () => this.download(false) },
       { label: tx('다운로드 폴더로 받기'), disabled: !has, action: () => this.download(true) },
       { label: tx('여기에 파일 업로드…'), action: () => this.uploadPick(false) },
       { label: tx('여기에 폴더 업로드…'), action: () => this.uploadPick(true) },
+      { label: tx('복사한 파일 붙여넣기'), shortcut: 'Ctrl+V', action: () => this.pasteFiles(f && f.isDir ? rjoin(this.tab.cwd, f.name) : null) },
+      { label: tx('끌어 놓기 창 열기'), action: () => this.openDropWindow() },
       '-',
       { label: tx('이름 바꾸기'), shortcut: 'F2', disabled: this.selected.size !== 1, action: () => this.rename([...this.selected][0]) },
       { label: tx('삭제'), shortcut: 'Del', disabled: !has, action: () => this.remove() },
@@ -239,6 +310,8 @@ const Sftp = {
     if (!this.tab) return;
     const name = await Dialogs.prompt(tx('새 폴더'), tx('폴더 이름'));
     if (!name) return;
+    if (/[/]/.test(name) || name === '.' || name === '..') { toast(tx('이름에 / 는 쓸 수 없습니다.'), 'error'); return; }
+    if (this.entries.some((x) => x.name === name)) { toast(tf`같은 이름이 이미 있습니다: ${name}`, 'error'); return; }
     try { await window.api.sftp.mkdir(this.tab.id, rjoin(this.tab.cwd, name)); this.refresh(); }
     catch (e) { toast(tf`폴더를 만들 수 없습니다: ${e.message}`, 'error'); }
   },
@@ -246,7 +319,9 @@ const Sftp = {
   async rename(name) {
     const nn = await Dialogs.prompt(tx('이름 바꾸기'), tx('새 이름'), name);
     if (!nn || nn === name) return;
-    try { await window.api.sftp.rename(this.tab.id, rjoin(this.tab.cwd, name), rjoin(this.tab.cwd, nn)); this.selected = new Set([nn]); this.refresh(); }
+    if (/[/]/.test(nn) || nn === '.' || nn === '..') { toast(tx('이름에 / 는 쓸 수 없습니다.'), 'error'); return; }
+    if (this.entries.some((x) => x.name === nn)) { toast(tf`같은 이름이 이미 있습니다: ${nn}`, 'error'); return; }
+    try { await window.api.sftp.rename(this.tab.id, rjoin(this.tab.cwd, name), rjoin(this.tab.cwd, nn)); this.selected = new Set([nn]); this.anchor = -1; this.refresh(); }
     catch (e) { toast(tf`이름을 바꿀 수 없습니다: ${e.message}`, 'error'); }
   },
 
@@ -259,21 +334,64 @@ const Sftp = {
     catch (e) { toast(tf`삭제 실패: ${e.message}`, 'error'); this.refresh(); }
   },
 
+  // 같은 이름이 있으면 덮어쓸지 묻는다. 'all' | 'skip' | null(취소)
+  askOverwrite(conflicts, where) {
+    return new Promise((resolve) => {
+      const shown = conflicts.slice(0, 8).join('\n') + (conflicts.length > 8 ? `\n… (+${conflicts.length - 8})` : '');
+      let v = null;
+      Modal.open({
+        title: tx('같은 이름이 있습니다'), width: 440,
+        body: el('div', { style: { whiteSpace: 'pre-wrap', lineHeight: '1.5' } },
+          el('div', { text: tf`${where}에 같은 이름이 ${conflicts.length}개 있습니다. 덮어쓸까요?` }),
+          el('div.mono-list', { text: shown })),
+        buttons: [
+          { label: tx('취소') },
+          { label: tx('같은 이름은 건너뛰기'), action: () => { v = 'skip'; return true; } },
+          { label: tx('덮어쓰기'), danger: true, action: () => { v = 'all'; return true; } },
+        ],
+        onClose: () => resolve(v),
+      });
+    });
+  },
+
   async upload(paths, dir) {
     const t = this.tab;
+    if (!t || !paths || !paths.length) return;
+    const target = dir || t.cwd;
+    let list = paths;
     try {
-      await window.api.sftp.upload(t.id, paths, dir || t.cwd);
+      const existing = target === t.cwd ? this.entries : await window.api.sftp.list(t.id, target);
+      const names = new Set(existing.map((x) => x.name));
+      const conflicts = list.map(lbasename).filter((n) => names.has(n));
+      if (conflicts.length) {
+        if (!document.hasFocus()) await window.api.focusWindow().catch(() => {});
+        const how = await this.askOverwrite(conflicts, target);
+        if (!how) return;
+        if (how === 'skip') list = list.filter((x) => !names.has(lbasename(x)));
+        if (!list.length) { toast(tx('올릴 새 파일이 없습니다.')); return; }
+      }
+    } catch { /* 목록을 못 읽으면 그냥 올린다 */ }
+    try {
+      await window.api.sftp.upload(t.id, list, target);
       if (this.tab === t) this.refresh();
     } catch (e) { toast(tf`업로드 실패: ${e.message}`, 'error'); }
   },
 
   async uploadPick(folders) {
-    const t = this.tab;
-    if (!t) return;
+    if (!this.tab) return;
     try {
-      const r = await window.api.sftp.uploadPick(t.id, t.cwd, folders);
-      if (r && this.tab === t) this.refresh();
+      const paths = await window.api.sftp.pickLocal(folders);
+      if (paths && paths.length) await this.upload(paths, this.tab && this.tab.cwd);
     } catch (e) { toast(tf`업로드 실패: ${e.message}`, 'error'); }
+  },
+
+  // 탐색기에서 복사(Ctrl+C)한 파일을 여기에 올린다
+  async pasteFiles(dir) {
+    if (!this.tab) return;
+    let paths = [];
+    try { paths = await window.api.sftp.clipFiles(); } catch { /* ignore */ }
+    if (!paths.length) { toast(tx('클립보드에 복사한 파일이 없습니다. 탐색기에서 파일을 고르고 Ctrl+C 하세요.')); return; }
+    this.upload(paths, dir || this.tab.cwd);
   },
 
   download(toDownloads) {
@@ -284,9 +402,19 @@ const Sftp = {
 
   async downloadNames(names, toDownloads) {
     const t = this.tab;
-    const paths = names.map((n) => rjoin(t.cwd, n));
+    if (!t) return;
     try {
-      const r = toDownloads ? await window.api.sftp.downloadToDownloads(t.id, paths) : await window.api.sftp.download(t.id, paths, null);
+      const dir = toDownloads ? await window.api.fs.downloadsDir() : await window.api.fs.pickDir();
+      if (!dir) return;
+      let list = names;
+      const conflicts = await window.api.fs.existing(dir, list);
+      if (conflicts.length) {
+        const how = await this.askOverwrite(conflicts, dir);
+        if (!how) return;
+        if (how === 'skip') list = list.filter((n) => !conflicts.includes(n));
+        if (!list.length) { toast(tx('받을 새 파일이 없습니다.')); return; }
+      }
+      const r = await window.api.sftp.download(t.id, list.map((n) => rjoin(t.cwd, n)), dir);
       if (r) toast(tf`${r.files}개 파일을 받았습니다: ${r.dir}`, 'ok', 5000);
     } catch (e) { toast(tf`다운로드 실패: ${e.message}`, 'error'); }
   },

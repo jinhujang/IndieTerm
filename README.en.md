@@ -5,7 +5,7 @@ It saves and connects to SSH, Telnet, serial (COM port), Remote Desktop (RDP), H
 The Korean manual is `README.md`.
 
 ## Installation
-Run `IndieTerm-Setup-1.5.1.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
+Run `IndieTerm-Setup-1.5.2.exe` to install. It installs into your user folder (`%LOCALAPPDATA%\Programs\IndieTerm`) without administrator rights and creates desktop and Start menu shortcuts.
 From 1.4.5, IndieTerm **always runs as administrator**. The Windows UAC prompt appears every time you start it.
 During setup, the "Download and install Npcap" option (selected by default) downloads Npcap from npcap.com and opens Npcap's own installer. Npcap is only needed for packet capture; you can leave it out and install it later from the packet capture screen. It is skipped if Npcap is already installed.
 The program has no code signature, so if SmartScreen warns you on the first run, click **More info → Run anyway**.
@@ -55,7 +55,8 @@ To uninstall, use the app list in Windows Settings or "Uninstall IndieTerm" in t
 - **Work logs**: Screen output of every SSH and Telnet connection is saved automatically as txt (default `Documents\IndieTerm\logs`; change the folder or turn it off in Settings). Color codes are removed and erased or rewritten text is kept in its final form. Password input that isn't shown on screen is not logged. Screens of full-screen programs such as vi are not logged. Open the log file or folder from the tab's right-click menu
 - **Quick connect history**: A successful connection from the quick connect box or scan results is saved as a session in the "Quick connect history" group of the session list (same host, port and user only once, last 100). Passwords are not saved (what you type in the login window is used for that connection only). Can be turned off in Settings
 - **DHCP server**: "DHCP server" in the "Tools" tab on the left. While it runs, the button turns green and a green dot appears next to the "Tools" tab name. It is off by default and meant for initial device setup. Choose the adapter, IP range, subnet mask, gateway, DNS, lease time and (optionally) domain, TFTP server (options 66/150) and boot file (option 67), then start it. Choosing an adapter with a default gateway (one that looks like a company network or internet adapter) shows a warning that it could take IPs from other devices. Shows the devices that received an IP (double-click to connect over SSH) and a log. It keeps running when you close its window and stops when the program closes
-- **SFTP explorer**: When connected over SSH, the "Files" tab on the left shows the remote folder tree. Drag and drop from Explorer to upload, drag files out to the desktop or elsewhere to download. New folder, rename, delete, cd in the terminal
+- **SFTP explorer**: When connected over SSH, the "Files" tab on the left lists the remote folder. Double-click a folder (or press Enter) to open it; `..`, ⬆ or Backspace goes up. Arrow keys select, Shift/Ctrl+click selects several. Drag files out to the desktop, or double-click them, to download. New folder, rename (F2), delete (Del), cd in the terminal. If a name already exists, you're asked whether to overwrite or skip
+- **Uploading files from File Explorer**: IndieTerm runs as administrator, so Windows blocks dragging from File Explorer into the main window. Instead: ① copy files or folders in Explorer (Ctrl+C) and press Ctrl+V in the file list, ② open the small drop window from the upload (⤒) button or the right-click "Open drop window" and drag onto it (it stays on top and uploads to the folder open in the Files panel), or ③ use "Upload files…" / "Upload folder…"
 - **Port scan**: Host and port range (presets of common ports), number of simultaneous connections, banner check, CSV export
 - **Network scan**: Enter a CIDR or range or choose your network, ping + TCP check, name lookup, MAC (ARP), CSV export. Connect to found hosts over SSH/Telnet or add them as servers right away
 
@@ -102,7 +103,7 @@ Install Node.js 20 or later on Windows, then run `build-windows.bat` in this fol
 ```
 npm install && npm run dist
 ```
-The result is `dist\IndieTerm-Setup-1.5.1.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
+The result is `dist\IndieTerm-Setup-1.5.2.exe`. If the code is on GitHub, running the `.github/workflows/build-windows.yml` workflow from the Actions tab produces the same installer.
 To just run it during development: `npm install`, then `npm start`.
 
 `installer/installer.nsi` is the script used to build the installer with makensis on Linux (it packs electron-builder's win-unpacked folder).
@@ -112,7 +113,7 @@ To just run it during development: `npm install`, then `npm start`.
 - If packet capture says it has no permission, Npcap was installed with the "Administrators only" option. Run IndieTerm as administrator again, or reinstall Npcap without that option.
 - The Ping monitor runs Windows ping.exe every second and reads the result.
 - To use the DHCP server, the adapter needs a static IP (e.g. 192.168.1.1 / 255.255.255.0). If Windows Firewall asks the first time, allow both private and public networks. It won't start if another program (another DHCP server, Internet Connection Sharing) is using UDP port 67.
-- Because IndieTerm runs as administrator, Windows blocks dragging files from a normal Windows Explorer into IndieTerm. To upload to the SFTP file pane, use "Upload files…" or "Upload folder…" in the right-click menu. Dragging from IndieTerm out to Explorer to download still works.
+- Because IndieTerm runs as administrator, Windows blocks dragging files from a normal Windows Explorer into the IndieTerm main window. To upload to the Files panel, copy files in Explorer (Ctrl+C) and press Ctrl+V in the file list, drag them onto the drop window, or use "Upload files…" / "Upload folder…". Dragging from IndieTerm out to Explorer to download still works.
 - If you pass UAC from a standard user account with another administrator account's password, that administrator account's session list and settings are used.
 - The local shell needs Windows 10 1809 or later (ConPTY).
 

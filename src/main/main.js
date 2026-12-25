@@ -17,6 +17,7 @@ const csv = require('./csv');
 const dhcp = require('./dhcp');
 const { Updater } = require('./updater');
 const { McpServer } = require('./mcp');
+const windrop = require('./windrop');
 const dhcpServer = new dhcp.DhcpServer();
 const pinger = new PingMonitor();
 const captures = new CaptureManager();
@@ -34,6 +35,8 @@ let mcp = null;
 const UPDATE_REPO = (require('../../package.json').indieterm || {}).updateRepo || 'jinhujang/IndieTerm';
 const scans = new Map();
 const transfers = new Map();
+let dropWin = null;
+let dropTarget = null;
 const ICON = path.join(__dirname, '..', 'assets', 'icon.png');
 const TITLEBAR_H = 40; // 메뉴 줄 높이 (styles.css의 --titlebar-h와 같게)
 
@@ -94,7 +97,67 @@ function createWindow() {
       store.save();
     } catch { /* ignore */ }
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => {
+    win = null;
+    if (dropWin && !dropWin.isDestroyed()) dropWin.close();
+  });
+}
+
+// ---------------- 끌어 놓기 창 (1.5.2) ----------------
+function dropStrings() {
+  return {
+    title: tx('IndieTerm 끌어 놓기'),
+    drop: tx('여기에 파일이나 폴더를 끌어다 놓으세요'),
+    to: tx('업로드 위치'),
+    none: tx('파일 창에 열린 서버가 없습니다. SSH나 FTP 탭을 선택하세요.'),
+    got: tx('개 항목을 업로드합니다'),
+    why: tx('IndieTerm은 관리자 권한으로 실행되어 Windows가 탐색기에서 본 창으로 끌어 넣기를 막습니다. 이 창은 그 대신 파일을 받습니다.'),
+    close: tx('닫기'),
+  };
+}
+
+function openDropWindow() {
+  if (dropWin && !dropWin.isDestroyed()) { dropWin.show(); dropWin.focus(); return; }
+  const wb = win ? win.getBounds() : { x: 100, y: 100, width: 800, height: 600 };
+  dropWin = new BrowserWindow({
+    width: 360,
+    height: 250,
+    minWidth: 260,
+    minHeight: 180,
+    x: wb.x + 30,
+    y: Math.max(wb.y + 60, wb.y + wb.height - 320),
+    alwaysOnTop: true,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    title: tx('IndieTerm 끌어 놓기'),
+    icon: ICON,
+    backgroundColor: '#1b1d23',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'drop-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  dropWin.setMenu(null);
+  // Windows: 관리자 권한이어도 탐색기 파일을 받을 수 있게 (이 창만)
+  windrop.enableLegacyDrop(dropWin, (paths) => deliverDropped(paths));
+  dropWin.once('ready-to-show', () => dropWin && dropWin.show());
+  dropWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  dropWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  dropWin.loadFile(path.join(__dirname, '..', 'renderer', 'drop.html'));
+  dropWin.on('closed', () => { dropWin = null; });
+}
+
+// 끌어 놓기 창에서 받은 경로를 본 창의 파일 창으로 넘긴다 (같은 이름 확인·업로드는 본 창이 한다)
+function deliverDropped(paths) {
+  const list = (Array.isArray(paths) ? paths : []).filter((x) => typeof x === 'string' && x && path.isAbsolute(x) && fs.existsSync(x));
+  if (!list.length) return;
+  if (dropWin && !dropWin.isDestroyed()) dropWin.webContents.send('drop:got', list.length);
+  send('sftp:dropFiles', list);
 }
 
 // ---------------- IPC ----------------
@@ -254,14 +317,6 @@ function registerIpc() {
     return true;
   });
   handle('sftp:upload', async (e, id, localPaths, remoteDir) => runTransfer(id, 'up', localPaths, remoteDir));
-  handle('sftp:uploadPick', async (e, id, remoteDir, folders) => {
-    const r = await dialog.showOpenDialog(win, {
-      title: folders ? tx('업로드할 폴더 선택') : tx('업로드할 파일 선택'),
-      properties: folders ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'],
-    });
-    if (r.canceled || !r.filePaths.length) return null;
-    return runTransfer(id, 'up', r.filePaths, remoteDir);
-  });
   handle('sftp:download', async (e, id, remotePaths, localDir) => {
     let dir = localDir;
     if (!dir) {
@@ -291,6 +346,44 @@ function registerIpc() {
       send('toast', { kind: 'error', text: tx('끌어내기 실패: ') + err.message });
     }
   });
+  // 1.5.2: 업로드할 로컬 파일 고르기 / 받을 폴더 고르기 / 같은 이름 확인 (덮어쓰기 묻기는 화면에서)
+  handle('sftp:pickLocal', async (e, folders) => {
+    const r = await dialog.showOpenDialog(win, {
+      title: folders ? tx('업로드할 폴더 선택') : tx('업로드할 파일 선택'),
+      properties: folders ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'],
+    });
+    return r.canceled ? [] : r.filePaths;
+  });
+  handle('fs:pickDir', async () => {
+    const r = await dialog.showOpenDialog(win, { title: tx('저장할 폴더 선택'), properties: ['openDirectory', 'createDirectory'], defaultPath: app.getPath('downloads') });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  });
+  handle('fs:downloadsDir', () => app.getPath('downloads'));
+  handle('fs:existing', (e, dir, names) => (Array.isArray(names) ? names : [])
+    .filter((n) => typeof n === 'string' && n && !/[\\/]/.test(n) && fs.existsSync(path.join(String(dir), n))));
+  // 탐색기에서 복사(Ctrl+C)한 파일 목록
+  handle('sftp:clipFiles', () => {
+    if (process.platform === 'win32') return windrop.clipboardFilesWin();
+    let list = '';
+    try { list = clipboard.read('text/uri-list') || ''; } catch { /* 지원 안 함 */ }
+    return list.split(/\r?\n/).map((x) => x.trim()).filter((x) => x.startsWith('file://')).map((x) => {
+      try { return require('url').fileURLToPath(x); } catch { return ''; }
+    }).filter(Boolean);
+  });
+  // 끌어 놓기 창: 관리자 권한 창에는 탐색기에서 끌어 넣을 수 없어서 따로 받는 작은 창
+  handle('sftp:openDropWindow', () => { openDropWindow(); return true; });
+  ipcMain.on('sftp:target', (e, target) => {
+    if (e.sender !== (win && win.webContents)) return;
+    dropTarget = target && typeof target === 'object' ? { label: String(target.label || ''), dir: String(target.dir || '') } : null;
+    if (dropWin && !dropWin.isDestroyed()) dropWin.webContents.send('drop:target', dropTarget);
+  });
+  handle('drop:init', () => ({ strings: dropStrings(), target: dropTarget }));
+  ipcMain.on('drop:files', (e, paths) => {
+    if (!dropWin || dropWin.isDestroyed() || e.sender !== dropWin.webContents) return;
+    deliverDropped(paths);
+  });
+  ipcMain.on('drop:close', (e) => { if (dropWin && !dropWin.isDestroyed() && e.sender === dropWin.webContents) dropWin.close(); });
+  handle('win:focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } return true; });
   handle('xfer:cancel', (e, xferId) => {
     const t = transfers.get(xferId);
     if (t) t.cancelled = true;

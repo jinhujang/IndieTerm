@@ -182,6 +182,8 @@ body.multi .pane-head label.bc { display: flex; }
 .fe .sz { color: var(--muted); font-size: 11px; flex: none; }
 .fe.dir .nm { color: #9fc3ff; }
 .sftp-hint { padding: 5px 8px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
+.sftp-hint .linkbtn { background: none; border: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.mono-list { margin-top: 8px; padding: 6px 8px; background: var(--bg3); border-radius: 4px; font-family: Consolas, monospace; font-size: 12px; max-height: 160px; overflow: auto; }
 .sftp-loading { padding: 12px; color: var(--muted); }
 
 /* 팝업 */
